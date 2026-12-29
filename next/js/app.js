@@ -883,19 +883,23 @@
     var R = legRange(leg), n = (live.buses || []).filter(function (b) { return b.dir && b.dir.route.id === R.route && b.dir.key === R.dir && b.off <= 150; }).length;
     return busMins(R.route, R.dir, 0, R.g.stopAt[R.g.stopAt.length - 1]) / Math.max(1, n);
   }
-  // Roughly when you'd get there, for putting options in order only (never shown): a bus that can't be
+  // How good an option is, for the order only (never shown): when you'd get there, in minutes from now,
+  // plus the minutes spent waiting at changes, as in timing.js. A bus that can't be
   // timed yet is taken to come after half the usual gap: measured where three or more are running, else
   // the time the route takes shared between the buses on it (few buses, long wait).
-  function likely(j) {
+  function rate(j) {
     var w = timed(j);
-    if (w) return w.arrive;
-    var at = 0;
+    if (w) return w.arrive + w.wait;
+    var at = 0, waited = 0, onBus = false;
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
       var next = s.buses.filter(function (b) { return b.eta >= at; })[0];
-      at = (next ? next.eta : at + (gapMins(j.legs[n]) || spreadMins(j.legs[n])) / 2) + s.ride;
+      var wait = next ? next.eta - at : (gapMins(j.legs[n]) || spreadMins(j.legs[n])) / 2;
+      if (onBus) waited += wait;
+      onBus = true;
+      at += wait + s.ride;
     });
-    return at;
+    return at + waited;
   }
   function addAlternatives(r) {
     var base = r.base = r.base || r.journeys, plain = base.filter(function (j) { return !j.direct && !usesTuk(j); });
@@ -914,7 +918,7 @@
     }
     var rank = r.pool.map(function (j) { return { j: j, w: timed(j) }; });
     if (!noBuses()) {
-      rank.forEach(function (x) { x.at = likely(x.j) + (x.w ? x.w.wait : 0); });
+      rank.forEach(function (x) { x.at = rate(x.j); });
       rank.sort(function (a, b) { return a.at - b.at; });
     }
     var soonest = Math.min.apply(null, plain.map(function (j) { var w = timed(j); return w ? w.arrive : Infinity; })), room = MIN_OPTIONS - plain.length, more = [];
@@ -928,9 +932,9 @@
       return j.legs.filter(function (l) { return l.type === 'walk' && !GR.walkNow(l.from, l.to, 'walk'); }).map(function (l) { return GR.walk(l.from, l.to, 'walk'); });
     }))).then(function (got) { if (got.some(Boolean) && S.result === r) updateLiveLines(); });
   }
-  // Soonest first, as far as can be told; least walking when no bus is tracked. Trips with a tuk last.
+  // Best first by rate(); least walking when no bus is tracked. Trips with a tuk last.
   function orderOptions(r) {
-    var key = r.journeys.map(function (j) { return { tuk: usesTuk(j) ? 1 : 0, at: noBuses() ? 0 : Math.round(likely(j)), off: Math.round(journeyOff(j) / 10) }; });
+    var key = r.journeys.map(function (j) { return { tuk: usesTuk(j) ? 1 : 0, at: noBuses() ? 0 : Math.round(rate(j)), off: Math.round(journeyOff(j) / 10) }; });
     S.order = r.journeys.map(function (_, i) { return i; }).sort(function (a, b) {
       var A = key[a], B = key[b], ja = r.journeys[a], jb = r.journeys[b];
       return A.tuk - B.tuk || A.at - B.at || A.off - B.off || ja.transfers - jb.transfers || ja.ride - jb.ride || a - b;
@@ -1525,12 +1529,12 @@
   function renderResults() {
     var r = S.result;
     if (S.orderOf !== r) { orderOptions(r); S.sel = S.order.length ? S.order[0] : -1; }
-    var tags = tagsFor(r), anyTimed = r.journeys.some(function (j) { return !j.direct && timed(j); });
+    var tags = tagsFor(r);
     var metroHelps = r.journeys.some(function (x) { return !x.direct; });
     append(body, h('div', { class: 'list-head' },
       h('div', { class: 'lh-text' },
         h('div', { class: 'lh-title', text: t('results.title', { from: pointName(r.from), to: pointName(r.to) }) }),
-        S.order.length ? h('div', { class: 'lh-sub', text: t(!metroHelps ? 'results.noHelp' : anyTimed ? 'results.soonest' : noBuses() ? 'results.sorted' : 'results.likely') }) : null),
+        S.order.length ? h('div', { class: 'lh-sub', text: t(!metroHelps ? 'results.noHelp' : noBuses() ? 'results.sorted' : 'results.best') }) : null),
       saveButton(r.journeys[S.order[0]])));
     if (metroHelps) append(body, liveNote());
     if (!S.order.length) append(body, h('div', { class: 'empty' }, icon('directions_bus'), h('p', { text: t('results.noHelp') })));
