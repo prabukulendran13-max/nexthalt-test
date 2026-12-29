@@ -3,8 +3,8 @@
 // address search need them. Places uses the Maps key if its own is left blank.
 // Walking and tuk directions open in Google Maps, which needs no key and costs nothing.
 window.APP_CONFIG = {
-  GOOGLE_MAPS_API_KEY: 'AIzaSyCGJZ7cTqzheMX967yo_fQauOczRIPTjYY',    // Maps JavaScript API: the map
-  GOOGLE_PLACES_API_KEY: 'AIzaSyDTi8ehpfEwqr6yLrIR7fdZ3jXA7v7lbE4',  // Places API (New): address search
+  GOOGLE_MAPS_API_KEY: 'AIzaSyCo_hoG9TRdavhAMewIlCiOk1U8d77rVBg',    // Maps JavaScript API: the map
+  GOOGLE_PLACES_API_KEY: '',  // Places API (New): address search
 
   // Feedback: each one becomes a row in a Google Sheet, through a Google Form linked to it. Paste the
   // form's "pre-filled link" here, made with Type = idea, Feedback = test, Email = test@example.com
