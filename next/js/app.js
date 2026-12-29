@@ -1340,7 +1340,7 @@
       return busMins(b.dir.route.id, b.dir.key, Math.max(0, b.along), g.stopAt[g.stopAt.length - 1]);
     }, now);
     return list && list.map(function (x) {
-      return { id: x.bus ? x.bus.bus_id : 'due:' + x.due + (x.plate || ''), eta: (x.leaves - now) / 60000 + run, leaves: (x.leaves - now) / 60000, due: x.due };
+      return { id: x.bus ? x.bus.bus_id : 'due:' + x.due + x.plate, eta: (x.leaves - now) / 60000 + run, leaves: (x.leaves - now) / 60000, due: x.due };
     });
   }
 

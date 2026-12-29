@@ -2,7 +2,9 @@
  *
  * Used only for buses that haven't left their first stop: live positions can't say when those will
  * go. Checked on 29 Dec 2026: buses set off a median 2.5 minutes after the timetable, but ran about 14
- * minutes behind it by later stops, so from the first stop on, times come from traffic (app.js). */
+ * minutes behind it by later stops, so from the first stop on, times come from traffic (app.js).
+ * Trips with no bus assigned are left out, as LMT GO does: with those gone, all 54 CM03 trips at Delkanda
+ * Junction on 29 Dec 2026 matched LMT GO's own schedule screen, to the minute and the bus. */
 (function () {
   'use strict';
   var URL = 'https://metrobusapiprod.eimsky.com/fare-service/api/v1/public/timetable';
@@ -46,7 +48,7 @@
         var k = dirOf(route, d);
         d.trips.forEach(function (x) {
           var p = /^(\d+):(\d+)$/.exec(x.times[0] || '');
-          if (p) dirs[k].push({ t: start + (p[1] * 60 + +p[2]) * MIN, plate: x.bus && x.bus.plate || null });
+          if (p && x.bus && x.bus.plate) dirs[k].push({ t: start + (p[1] * 60 + +p[2]) * MIN, plate: x.bus.plate });
         });
       });
       Object.keys(dirs).forEach(function (k) { dirs[k].sort(function (a, b) { return a.t - b.t; }); });
@@ -63,13 +65,13 @@
     if (!g || !g.dirs || g.day !== dayStart(now)) return null;
     return g.dirs[dir].map(function (trip) {
       if (trip.t < now - STALE || trip.t > now + AHEAD) return null;
-      var b = trip.plate && buses.filter(function (x) { return x.registration_number === trip.plate; })[0], leaves = trip.t + SETS_OFF;
+      var b = buses.filter(function (x) { return x.registration_number === trip.plate; })[0], leaves = trip.t + SETS_OFF;
       if (b && b.dir && b.dir.route.id === routeId && !seen[trip.plate]) {
         if (b.dir.key === dir && b.along >= 60) { if (trip.t <= now + 5 * MIN) return null; }        // already on this trip
         else if (b.dir.key === dir) leaves = Math.max(leaves, now + MIN);                            // waiting to start it
         else leaves = Math.max(leaves, now + toEnd(b) * MIN + TURN);                                 // still coming the other way
       } else if (trip.t < now - 5 * MIN) return null;                                                 // overdue and not to be seen
-      if (trip.plate) seen[trip.plate] = true;
+      seen[trip.plate] = true;
       return { leaves: leaves, due: trip.t, plate: trip.plate, bus: b || null };
     }).filter(Boolean).sort(function (a, b) { return a.leaves - b.leaves; });
   }
