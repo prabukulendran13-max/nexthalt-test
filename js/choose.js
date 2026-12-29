@@ -15,7 +15,7 @@
 (function (root) {
   'use strict';
   var MP = root.MetroPlanner || (typeof require !== 'undefined' && require('./planner.js'));
-  var MIN_OPTIONS = 3, EXTRA_WALK = 600, EXTRA_CHANGES = 2, CLEARLY_SOONER = 5, COMPARED = 24;
+  var MIN_OPTIONS = 3, EXTRA_WALK = 600, EXTRA_CHANGES = 2, CLEARLY_SOONER = 5, COMPARED = 24, PAIRED = 8;
   function usesTuk(j) { return j.legs.some(function (l) { return l.type === 'tuk'; }); }
   function sameRoutes(a, b) { return a.routes.join('>') === b.routes.join('>'); }
   function weighed(j) { return j.off + 0.12 * j.ride; }
@@ -34,6 +34,21 @@
       }
       if (best === before) break;
     }
+    return best;
+  }
+
+  // With two changes, the best pair of places can be worse one at a time (you'd miss a bus either way),
+  // so the likeliest few are also tried in pairs.
+  function bestPairs(net, j, how) {
+    if (j.transfers !== 2) return j;
+    var best = j, score = how.rate(j);
+    MP.changesOf(net, j, 0).forEach(function (c) {
+      var half = MP.changeAt(net, j, 0, c);
+      MP.changesOf(net, half, 1).forEach(function (d) {
+        var x = MP.changeAt(net, half, 1, d), s = how.rate(x) + (x.off - j.off) / 80;
+        if (s < score - 0.5) { best = x; score = s; }
+      });
+    });
     return best;
   }
 
@@ -56,8 +71,13 @@
     }
     // Compare the likeliest as they are, then the best of those with other places to change.
     var rows = pool.map(function (j) { return { j: j, at: how.rate(j) }; }).sort(function (a, b) { return a.at - b.at; }).slice(0, COMPARED)
-      .map(function (x) { var j = bestChanges(net, x.j, how); return { j: j, w: how.timed(j), at: how.rate(j) }; })
+      .map(function (x) { var j = bestChanges(net, x.j, how); return { j: j, at: how.rate(j) }; })
       .sort(function (a, b) { return a.at - b.at; });
+    var pairs = 0;
+    rows = rows.map(function (x) {
+      var j = x.j.transfers === 2 && pairs++ < PAIRED ? bestPairs(net, x.j, how) : x.j;
+      return { j: j, w: how.timed(j), at: how.rate(j) };
+    }).sort(function (a, b) { return a.at - b.at; });
     var arrive = function (x) { return x.w ? x.w.arrive : Infinity; };
     rows = rows.filter(function (x) {
       return !rows.some(function (y) { return y.j.transfers < x.j.transfers && y.w && arrive(y) <= arrive(x) + CLEARLY_SOONER; });
@@ -68,7 +88,8 @@
     add(live.filter(function (x) { return x.w; }).sort(function (a, b) { return arrive(a) - arrive(b); })[0]);
     add(live.filter(function (x) { return sameRoutes(x.j, walkBest); })[0]);
     live.forEach(function (x) { if (out.length < MIN_OPTIONS && x.j.transfers <= out[0].j.transfers) add(x); });
-    if (!out.length) rows.slice(0, 2).forEach(add);   // the last bus has gone on all of them: say which
+    // The last bus has gone on all of them: the plainest two, so it's clear which.
+    if (!out.length) pool.slice(0, 2).forEach(function (j) { add({ j: j }); });
     r.journeys = out.map(function (x) { return x.j; }).concat(tuks);
     return r.journeys;
   }
