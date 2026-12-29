@@ -78,6 +78,7 @@
     "results.title": "{from} to {to}",
     "results.sorted": "Least walking first",
     "results.soonest": "Soonest first",
+    "results.likely": "Likely soonest first",
     "tag.soonest": "Soonest",
     "tag.wait": "Shortest wait",
     "tag.walk": "Least walking",

@@ -16,6 +16,7 @@
   var CAP = { walk: { day: 300, month: 9000 }, traffic: { day: 200, month: 4500 } };
   var STORE = 'nexthalt.googleUse';
   var TRAFFIC_TTL = 5 * 60 * 1000, TRAFFIC_OLD = 20 * 60 * 1000, PAUSE = 10 * 60 * 1000;
+  var ACROSS = 100;
   var pausedUntil = 0;
 
   /* ---------- the cap ---------- */
@@ -72,6 +73,10 @@
     asking[k] = ask(tuk ? 'traffic' : 'walk', 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline', payload).then(function (r) {
       delete asking[k];
       if (!r) return null;
+      // Two stops across a road: Google can go round the block to cross (322 m for 20 m at Borella).
+      // Within ACROSS metres, a walk is never counted as more than 3 times the straight line.
+      var straight = MP.haversine(a, b), most = Math.round(straight * 3);
+      if (!tuk && straight <= ACROSS && r.distanceMeters > most) return (walks[k] = { m: most, sec: Math.round(most / 1.33), path: null });
       return (walks[k] = { m: r.distanceMeters || 0, sec: secs(r.duration), path: r.polyline ? MP.decodePolyline(r.polyline.encodedPolyline) : null });
     });
     return asking[k];

@@ -879,6 +879,19 @@
     var w = waysFor(j)[0];
     return w && w.complete ? w : null;
   }
+  // Roughly when you'd get there, for putting options in order only (never shown): a bus that can't be
+  // timed yet is taken to come after half the gap between that route's buses now (12 minutes if unknown).
+  function likely(j) {
+    var w = timed(j);
+    if (w) return w.arrive;
+    var at = 0;
+    stepsOf(j).forEach(function (s, n) {
+      if (s.type === 'move') { at += s.min; return; }
+      var next = s.buses.filter(function (b) { return b.eta >= at; })[0];
+      at = (next ? next.eta : at + (gapMins(j.legs[n]) || 24) / 2) + s.ride;
+    });
+    return at;
+  }
   function addAlternatives(r) {
     var base = r.base = r.base || r.journeys, plain = base.filter(function (j) { return !j.direct && !usesTuk(j); });
     r.journeys = base;
@@ -892,7 +905,10 @@
         .forEach(function (j) { if (r.pool.length < 8 && !base.concat(r.pool).some(function (x) { return sameRoutes(x, j); })) r.pool.push(j); });
     }
     var rank = r.pool.map(function (j) { return { j: j, w: timed(j) }; });
-    rank.sort(function (a, b) { return (a.w ? a.w.arrive + a.w.wait : 1e6) - (b.w ? b.w.arrive + b.w.wait : 1e6); });   // untimed ones keep their order
+    if (!noBuses()) {
+      rank.forEach(function (x) { x.at = likely(x.j) + (x.w ? x.w.wait : 0); });
+      rank.sort(function (a, b) { return a.at - b.at; });
+    }
     var soonest = Math.min.apply(null, plain.map(function (j) { var w = timed(j); return w ? w.arrive : Infinity; })), room = MIN_OPTIONS - plain.length, more = [];
     rank.forEach(function (x) {
       if (more.length < room && x.j.transfers === changes) more.push(x.j);
@@ -904,12 +920,12 @@
       return j.legs.filter(function (l) { return l.type === 'walk' && !GR.walkNow(l.from, l.to, 'walk'); }).map(function (l) { return GR.walk(l.from, l.to, 'walk'); });
     }))).then(function (got) { if (got.some(Boolean) && S.result === r) updateLiveLines(); });
   }
-  // Soonest first where the whole trip can be timed, then least walking; trips with a tuk last.
+  // Soonest first, as far as can be told; least walking when no bus is tracked. Trips with a tuk last.
   function orderOptions(r) {
-    var key = r.journeys.map(function (j) { return { tuk: usesTuk(j) ? 1 : 0, w: timed(j), off: Math.round(journeyOff(j) / 10) }; });
+    var key = r.journeys.map(function (j) { return { tuk: usesTuk(j) ? 1 : 0, at: noBuses() ? 0 : Math.round(likely(j)), off: Math.round(journeyOff(j) / 10) }; });
     S.order = r.journeys.map(function (_, i) { return i; }).sort(function (a, b) {
       var A = key[a], B = key[b], ja = r.journeys[a], jb = r.journeys[b];
-      return A.tuk - B.tuk || (A.w ? A.w.arrive : 1e6) - (B.w ? B.w.arrive : 1e6) || A.off - B.off || ja.transfers - jb.transfers || ja.ride - jb.ride || a - b;
+      return A.tuk - B.tuk || A.at - B.at || A.off - B.off || ja.transfers - jb.transfers || ja.ride - jb.ride || a - b;
     });
     S.orderOf = r;
   }
@@ -1506,7 +1522,7 @@
     append(body, h('div', { class: 'list-head' },
       h('div', { class: 'lh-text' },
         h('div', { class: 'lh-title', text: t('results.title', { from: pointName(r.from), to: pointName(r.to) }) }),
-        S.order.length ? h('div', { class: 'lh-sub', text: t(!metroHelps ? 'results.noHelp' : anyTimed ? 'results.soonest' : 'results.sorted') }) : null),
+        S.order.length ? h('div', { class: 'lh-sub', text: t(!metroHelps ? 'results.noHelp' : anyTimed ? 'results.soonest' : noBuses() ? 'results.sorted' : 'results.likely') }) : null),
       saveButton(r.journeys[S.order[0]])));
     if (metroHelps) append(body, liveNote());
     if (!S.order.length) append(body, h('div', { class: 'empty' }, icon('directions_bus'), h('p', { text: t('results.noHelp') })));
