@@ -1198,9 +1198,9 @@
   /* ---------- when to leave ----------
    * Where each bus is comes from Lanka Metro; how fast the road is moving comes from Google. A bus is
    * slower than the cars around it, so its time is Google's driving time × BUS.drive, plus BUS.stop
-   * seconds for each stop on the way. Both numbers were fitted to real buses (see About). The choosing
+   * seconds for each stop on the way. Both numbers were fitted to real buses. The choosing
    * is in timing.js. */
-  var BUS = { drive: 1, stop: 20 };
+  var BUS = { drive: 1.06, stop: 22 };   // measured on the evening of 29 Dec 2026
   var ROUTE_KMH = { CM01: 19.2, CM02: 20.9, CM03: 24.3, CM04: 22.6, CM05: 21.9, CM08: 24.9 }, ANY_KMH = 21;   // without traffic
 
   function busMins(routeId, dir, from, to) {
