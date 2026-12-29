@@ -879,8 +879,13 @@
     var w = waysFor(j)[0];
     return w && w.complete ? w : null;
   }
+  function spreadMins(leg) {
+    var R = legRange(leg), n = (live.buses || []).filter(function (b) { return b.dir && b.dir.route.id === R.route && b.dir.key === R.dir && b.off <= 150; }).length;
+    return busMins(R.route, R.dir, 0, R.g.stopAt[R.g.stopAt.length - 1]) / Math.max(1, n);
+  }
   // Roughly when you'd get there, for putting options in order only (never shown): a bus that can't be
-  // timed yet is taken to come after half the gap between that route's buses now (12 minutes if unknown).
+  // timed yet is taken to come after half the usual gap: measured where three or more are running, else
+  // the time the route takes shared between the buses on it (few buses, long wait).
   function likely(j) {
     var w = timed(j);
     if (w) return w.arrive;
@@ -888,7 +893,7 @@
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
       var next = s.buses.filter(function (b) { return b.eta >= at; })[0];
-      at = (next ? next.eta : at + (gapMins(j.legs[n]) || 24) / 2) + s.ride;
+      at = (next ? next.eta : at + (gapMins(j.legs[n]) || spreadMins(j.legs[n])) / 2) + s.ride;
     });
     return at;
   }
@@ -902,7 +907,10 @@
       r.pool = [];
       r.all.filter(function (j) { return !usesTuk(j) && j.transfers <= changes + 1 && j.off <= off + EXTRA_WALK; })
         .sort(function (a, b) { return a.off + 0.12 * a.ride - b.off - 0.12 * b.ride; })
-        .forEach(function (j) { if (r.pool.length < 8 && !base.concat(r.pool).some(function (x) { return sameRoutes(x, j); })) r.pool.push(j); });
+        .forEach(function (j) {
+          var more = j.transfers > changes, room = r.pool.filter(function (x) { return (x.transfers > changes) === more; }).length < (more ? 3 : 6);
+          if (room && !base.concat(r.pool).some(function (x) { return sameRoutes(x, j); })) r.pool.push(j);
+        });
     }
     var rank = r.pool.map(function (j) { return { j: j, w: timed(j) }; });
     if (!noBuses()) {
