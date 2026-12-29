@@ -879,6 +879,8 @@
     var w = waysFor(j)[0];
     return w && w.complete ? w : null;
   }
+  // A bus that hasn't set off can't reach your stop sooner than the run there from the first stop.
+  function fromStart(leg) { var R = legRange(leg); return busMins(R.route, R.dir, 0, R.boardAt); }
   function spreadMins(leg) {
     var R = legRange(leg), n = (live.buses || []).filter(function (b) { return b.dir && b.dir.route.id === R.route && b.dir.key === R.dir && b.off <= 150; }).length;
     return busMins(R.route, R.dir, 0, R.g.stopAt[R.g.stopAt.length - 1]) / Math.max(1, n);
@@ -894,7 +896,7 @@
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
       var next = s.buses.filter(function (b) { return b.eta >= at; })[0];
-      var wait = next ? next.eta - at : (gapMins(j.legs[n]) || spreadMins(j.legs[n])) / 2;
+      var wait = next ? next.eta - at : Math.max(fromStart(j.legs[n]) - at, (gapMins(j.legs[n]) || spreadMins(j.legs[n])) / 2);
       if (onBus) waited += wait;
       onBus = true;
       at += wait + s.ride;
@@ -1394,7 +1396,8 @@
   function changeText(j, w) {
     if (!j.transfers) return '';
     if (!w.complete) {
-      var next = j.legs[w.stop], gap = gapMins(next);
+      var next = j.legs[w.stop], gap = gapMins(next), soonest = w.why === 'far' ? 0 : fromStart(next);
+      if (soonest > w.reach + 2) return t('leave.notBefore', { route: next.routeId, time: clock(soonest) });
       return t(gap ? 'leave.openGap' : 'leave.open', { route: next.routeId, gap: gap && mins(gap) });
     }
     if (w.tight) return t('leave.tight', { stop: stopName(j.legs[w.tightAt].board), wait: mins(w.waits[w.tightAt]) });
