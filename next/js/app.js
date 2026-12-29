@@ -1258,6 +1258,15 @@
     Promise.all(jobs).then(function (got) { if (had || got.some(Boolean)) updateLiveLines(); });
   }
 
+  // How far apart a route's buses are running now, in minutes: the average gap between the tracked
+  // buses moving along it your way (at least three). null if there are too few to say.
+  function gapMins(leg) {
+    var R = legRange(leg), at = (live.buses || []).filter(function (b) {
+      return b.dir && b.dir.route.id === R.route && b.dir.key === R.dir && b.off <= 150 && !b.wrongWay && b.state === 'moving';
+    }).map(function (b) { return busMins(R.route, R.dir, 0, b.along); }).sort(function (a, b) { return a - b; });
+    return at.length >= 3 ? (at[at.length - 1] - at[0]) / (at.length - 1) : null;
+  }
+
   // One line for an option: when to leave and when you'd get there, or how far it can be timed.
   function leaveText(j, w) {
     var leave = w.leave < 1 ? t('leave.now') : t('leave.at', { time: clock(w.leave) });
@@ -1268,7 +1277,10 @@
   // The change it turns on: how long you'd wait there, or why that can't be said yet.
   function changeText(j, w) {
     if (!j.transfers) return '';
-    if (!w.complete) return t('leave.' + w.why, { route: j.legs[w.stop].routeId });
+    if (!w.complete) {
+      var next = j.legs[w.stop], gap = gapMins(next);
+      return t(gap ? 'leave.openGap' : 'leave.open', { route: next.routeId, gap: gap && mins(gap) });
+    }
     if (w.tight) return t('leave.tight', { stop: stopName(j.legs[w.tightAt].board), wait: mins(w.waits[w.tightAt]) });
     if (j.transfers === 1) return t('leave.wait', { stop: stopName(j.legs[w.waits.length - 1].board), wait: mins(w.wait) });
     return t('leave.waits', { wait: mins(w.wait) });
