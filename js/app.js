@@ -12,6 +12,7 @@
   var KEY = String(cfg.GOOGLE_MAPS_API_KEY || '').trim();
   var PLACES_KEY = String(cfg.GOOGLE_PLACES_API_KEY || '').trim() || KEY;
   var MP = window.MetroPlanner;
+  var GR = window.GRoutes;   // Google's walking routes and traffic
   var I = window.I18N, t = I.t;
   var ACC = window.MetroAccount;
   var net = MP.buildNetwork(window.METRO_DATA);
@@ -489,8 +490,8 @@
         polyline(path, { strokeColor: leg.color, strokeWeight: 6, strokeOpacity: 1, zIndex: 21 });
         all = all.concat(path);
       } else {
-        // A straight line from end to end; the street-by-street way is in Google Maps (linked in the steps).
-        var path2 = [leg.from, leg.to];
+        // Google's street-by-street path; a straight line until it's in.
+        var path2 = legWalk(leg).path || [leg.from, leg.to];
         if (leg.type === 'tuk') tukLine(path2); else walkLine(path2, '#1e2633');
         all = all.concat(path2);
       }
@@ -556,9 +557,50 @@
     G.iw.open({ map: G.map });
   }
 
-  // A walk or tuk leg's distance: the planner's estimate (straight line × 1.3), or Lanka Metro's own
-  // walking distance for a landmark. Directions themselves open in Google Maps.
-  function legWalk(leg) { return { m: leg.m, sec: 0, estimated: leg.estimated }; }
+  // A walk or tuk leg: Google's real route (distance, time and path) once it's in, else the planner's
+  // estimate (straight line × 1.3).
+  function legWalk(leg) {
+    var w = GR.walkNow(leg.from, leg.to, leg.type);
+    return w ? { m: w.m, sec: w.sec, path: w.path, estimated: false } : { m: leg.m, sec: 0, path: null, estimated: true };
+  }
+  function legMins(leg) {
+    var w = legWalk(leg);
+    return w.sec ? w.sec / 60 : leg.type === 'tuk' ? w.m / 300 : w.m / 80;   // 18 km/h, 4.8 km/h
+  }
+
+  // Plan with estimates, get Google's real route for every walk in the options, and plan again with
+  // those, until no new walk turns up (3 rounds or 3 seconds at most).
+  async function planMeasured(from, to) {
+    var extra = { accessWalk: {}, egressWalk: {} }, stop = Date.now() + 3000, r = MP.plan(net, from, to, extra);
+    for (var round = 0; round < 3 && Date.now() < stop; round++) {
+      var changed = false, jobs = [];
+      r.journeys.forEach(function (j) {
+        j.legs.forEach(function (leg) {
+          if (leg.type === 'bus') return;
+          jobs.push(GR.walk(leg.from, leg.to, leg.type).then(function (w) { if (w && learnWalk(leg, w, extra)) changed = true; }));
+        });
+      });
+      await Promise.race([Promise.all(jobs), new Promise(function (ok) { setTimeout(ok, stop - Date.now()); })]);
+      if (!changed) break;
+      r = MP.plan(net, from, to, extra);
+    }
+    return r;
+  }
+  // Hand one measured walk to the planner. True if it's news.
+  function learnWalk(leg, w, extra) {
+    var a = leg.from.stopId, b = leg.to.stopId, m = leg.type === 'tuk' ? Math.max(net.opts.maxWalk + 1, w.m) : w.m;
+    if (a && b) {
+      var near = net.near[a], x = near.filter(function (n) { return n.id === b; })[0];
+      if (!x || x.m === m) return false;
+      if (m > net.opts.maxTransferWalk) near.splice(near.indexOf(x), 1); else x.m = m;
+      return true;
+    }
+    if (!a && !b) return false;                       // walking the whole way
+    var map = a ? extra.egressWalk : extra.accessWalk, id = a || b;
+    if (map[id] === m) return false;
+    map[id] = m;
+    return true;
+  }
 
   /* =====================================================================
    * Search box + suggestions
@@ -799,8 +841,9 @@
     var seq = ++planSeq;
     S.view = 'loading'; S.sel = -1; S.result = null; S.editing = false;
     renderPanel();
-    if (seq !== planSeq) return;
-    S.result = MP.plan(net, S.from, S.to, {});
+    var planned = await planMeasured(S.from, S.to);
+    if (seq !== planSeq || !S.from || !S.to) return;
+    S.result = planned;
     // The trip on screen keeps its own two ends: typing in a box clears S.from or S.to until a place is
     // picked, and the panel can be redrawn meanwhile (live refresh, a tapped option, a new language).
     S.result.from = S.from; S.result.to = S.to;
@@ -812,6 +855,7 @@
     setSheet('peek');
     refreshMap();
     pollLive();
+    needTraffic();
   }
 
   function currentJourney(preview) {
@@ -1108,15 +1152,16 @@
 
   function firstBusLeg(j) { return j.legs.filter(function (l) { return l.type === 'bus'; })[0] || null; }
 
-  /* No bus times (Lanka Metro publishes none). What's shown is measured: how far the tracked buses
+  /* What's shown here is measured: how far the tracked buses
    * heading your way are from your stop, along their route, from their latest reported positions
    * (read every 20 s). A bus that has stopped for 5 minutes isn't the "next bus". */
-  function nextBuses(leg) {
+  function nextBuses(leg, want) {
     var k = leg.patternKey.split(':'), d = net.routes[k[0]].dirs[k[1]];
     var list = busesTo(k[0], k[1], d.stops.indexOf(leg.board));
+    var moving = list.filter(function (x) { return !x.waiting && !x.stopped; });
     return {
       list: list, from: stopName(d.stops[0]),
-      moving: list.filter(function (x) { return !x.waiting && !x.stopped; })[0] || null,
+      moving: moving.filter(function (x) { return x.bus.bus_id === want; })[0] || moving[0] || null,
       stopped: list.filter(function (x) { return x.stopped; })[0] || null,
       waiting: list.filter(function (x) { return x.waiting; })[0] || null
     };
@@ -1138,16 +1183,131 @@
 
   // One bus leg's live line (null when no bus is tracked anywhere). cls 'ok' = from a tracked bus,
   // 'none' = none of them is coming.
-  function legLive(leg) {
+  function legLive(leg, want) {
     if (noBuses()) return null;
-    var nb = nextBuses(leg), b = nb.moving;
-    if (b && b.gap <= 30) return { cls: 'ok', text: t('live.atStop') };
+    var nb = nextBuses(leg, want), b = nb.moving, yours = b && want && b.bus.bus_id === want;
+    if (b && b.gap <= 30) return { cls: 'ok', text: t(yours ? 'live.yoursAtStop' : 'live.atStop') };
     if (b) {
-      return { cls: 'ok', text: t('live.away', { dist: fmtDist(b.gap), stops: t('stops', { n: b.stops }) }) };
+      return { cls: 'ok', text: t(yours ? 'live.yoursAway' : 'live.away', { dist: fmtDist(b.gap), stops: t('stops', { n: b.stops }) }) };
     }
     if (nb.stopped) return { cls: 'none', text: tidy(t('live.stopped', { time: stillFor(nb.stopped.bus), dist: fmtDist(nb.stopped.gap) })) };
     if (nb.waiting) return { cls: 'none', text: tidy(t('live.waiting', { stop: nb.from, time: stillFor(nb.waiting.bus), dist: fmtDist(nb.waiting.gap) })) };
     return { cls: 'none', text: t('live.noneComing') };
+  }
+
+  /* ---------- when to leave ----------
+   * Where each bus is comes from Lanka Metro; how fast the road is moving comes from Google. A bus is
+   * slower than the cars around it, so its time is Google's driving time × BUS.drive, plus BUS.stop
+   * seconds for each stop on the way. Both numbers were fitted to real buses. The choosing
+   * is in timing.js. */
+  var BUS = { drive: 1.06, stop: 22 };   // measured on the evening of 29 Dec 2026
+  var ROUTE_KMH = { CM01: 19.2, CM02: 20.9, CM03: 24.3, CM04: 22.6, CM05: 21.9, CM08: 24.9 }, ANY_KMH = 21;   // without traffic
+
+  function busMins(routeId, dir, from, to) {
+    var g = dirGeom(routeId, dir), sec = GR.driveSecs(routeId + ':' + dir, from, to);
+    if (sec == null) return (to - from) / 1000 / (ROUTE_KMH[routeId] || ANY_KMH) * 60;
+    var stops = g.stopAt.filter(function (a) { return a > from + 15 && a < to - 15; }).length;
+    return (sec * BUS.drive + stops * BUS.stop) / 60;
+  }
+
+  // The trip as steps for timing.js.
+  function stepsOf(j) {
+    return j.legs.map(function (leg) {
+      if (leg.type !== 'bus') return { type: 'move', min: legMins(leg) };
+      var R = legRange(leg), first = R.board === 0, notLeft = false;
+      // At the first stop of a route, or waiting there: when it sets off isn't published.
+      var buses = nextBuses(leg).list.filter(function (x) {
+        var idle = x.waiting || (first && x.bus.along < 60);
+        if (idle) notLeft = true;
+        return !idle && !x.stopped;
+      }).map(function (x) { return { id: x.bus.bus_id, eta: busMins(R.route, R.dir, Math.max(0, x.bus.along), R.boardAt) }; });
+      return { type: 'bus', ride: busMins(R.route, R.dir, R.boardAt, R.alightAt), buses: buses, notLeft: notLeft };
+    });
+  }
+  function waysFor(j) { return !j || j.direct || noBuses() ? [] : window.Timing.plan(stepsOf(j)); }
+  // The way shown: around the bus you picked if you can still catch it, else the best.
+  function wayFor(j, ways) {
+    ways = ways || waysFor(j);
+    return ways.filter(function (w) { return w.firstId === S.follow; })[0] || ways[0] || null;
+  }
+  // "6:12": no am or pm, since everything shown is within the next hour or two.
+  function clock(mins) {
+    var d = new Date(Date.now() + mins * 60000);
+    return (d.getHours() % 12 || 12) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function mins(n) { return t('time.min', { n: Math.max(1, Math.round(n)) }); }
+
+  // Is traffic still being fetched for a bus in this trip? Then its times wait, so they don't jump.
+  function trafficPending(j) {
+    return j.legs.some(function (l) { return l.type === 'bus' && GR.trafficPending(l.patternKey); });
+  }
+  // Traffic for the buses in the options on screen (the first four), or in the open trip.
+  function needTraffic() {
+    if (!S.result || document.visibilityState !== 'visible') return;
+    var js = S.view === 'detail' ? [S.result.journeys[S.sel]] : S.view === 'results' && S.order ? S.order.slice(0, 4).map(function (i) { return S.result.journeys[i]; }) : [];
+    var asked = {}, jobs = [];
+    js.forEach(function (j) {
+      (j ? j.legs : []).forEach(function (l) {
+        if (l.type !== 'bus' || asked[l.patternKey]) return;
+        asked[l.patternKey] = true;
+        var k = l.patternKey.split(':');
+        jobs.push(GR.loadTraffic(l.patternKey, dirGeom(k[0], k[1])));
+      });
+    });
+    var had = js.some(function (j) { return j && trafficPending(j); });
+    Promise.all(jobs).then(function (got) { if (had || got.some(Boolean)) updateLiveLines(); });
+  }
+
+  // How far apart a route's buses are running now, in minutes: the average gap between the tracked
+  // buses moving along it your way (at least three). null if there are too few to say.
+  function gapMins(leg) {
+    var R = legRange(leg), at = (live.buses || []).filter(function (b) {
+      return b.dir && b.dir.route.id === R.route && b.dir.key === R.dir && b.off <= 150 && !b.wrongWay && b.state === 'moving';
+    }).map(function (b) { return busMins(R.route, R.dir, 0, b.along); }).sort(function (a, b) { return a - b; });
+    return at.length >= 3 ? (at[at.length - 1] - at[0]) / (at.length - 1) : null;
+  }
+
+  // One line for an option: when to leave and when you'd get there, or how far it can be timed.
+  function leaveText(j, w) {
+    var leave = w.leave < 1 ? t('leave.now') : t('leave.at', { time: clock(w.leave) });
+    if (w.complete) return t('leave.arrive', { leave: leave, time: clock(w.arrive) });
+    var first = firstBusLeg(j);
+    return t('leave.catch', { leave: leave, route: first.routeId, time: clock(w.boards[j.legs.indexOf(first)].at) });
+  }
+  // The change it turns on: how long you'd wait there, or why that can't be said yet.
+  function changeText(j, w) {
+    if (!j.transfers) return '';
+    if (!w.complete) {
+      var next = j.legs[w.stop], gap = gapMins(next);
+      return t(gap ? 'leave.openGap' : 'leave.open', { route: next.routeId, gap: gap && mins(gap) });
+    }
+    if (w.tight) return t('leave.tight', { stop: stopName(j.legs[w.tightAt].board), wait: mins(w.waits[w.tightAt]) });
+    if (j.transfers === 1) return t('leave.wait', { stop: stopName(j.legs[w.waits.length - 1].board), wait: mins(w.wait) });
+    return t('leave.waits', { wait: mins(w.wait) });
+  }
+
+  // A bus is coming but you can't get to the stop before it, and there's none behind it.
+  function missText(j) {
+    var first = firstBusLeg(j);
+    return first && !noBuses() && !trafficPending(j) && nextBuses(first).moving && !waysFor(j).length && legRange(first).board > 0 ? t('leave.miss', { route: first.routeId }) : '';
+  }
+
+  // At the top of the directions: when to leave, and the other buses you could take instead.
+  function leaveCard(j) {
+    if (j.direct || noBuses()) return null;
+    if (trafficPending(j)) return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' }, h('div', { class: 'leave-sub', text: t('leave.working') })));
+    var ways = waysFor(j), w = wayFor(j, ways);
+    if (!w) return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' }, h('div', { class: 'leave-sub', text: missText(j) || t(stepsOf(j).filter(function (s) { return s.type === 'bus'; })[0].notLeft ? 'leave.firstNotLeft' : 'leave.nothing') })));
+    var change = changeText(j, w), others = ways.filter(function (x) { return x !== w; }).slice(0, 3);
+    return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' },
+      h('div', { class: 'leave-big', text: w.leave < 1 ? t('leave.now') : t('leave.at', { time: clock(w.leave) }) }),
+      h('div', { class: 'leave-sub', text: w.complete ? t('leave.sub', { time: clock(w.arrive), total: mins(w.arrive - w.leave) }) : t('leave.subCatch', { route: firstBusLeg(j).routeId, time: clock(w.boards[j.legs.indexOf(firstBusLeg(j))].at) }) }),
+      w.rush ? h('div', { class: 'leave-warn', text: t('leave.rush') }) : null,
+      change ? h('div', { class: w.tight || !w.complete ? 'leave-warn' : 'leave-sub', text: change }) : null,
+      others.length ? h('div', { class: 'leave-others' }, h('span', { text: t('leave.others') }), others.map(function (x) {
+        return h('button', { class: 'chip-btn', type: 'button', onClick: function () { S.follow = x.firstId; renderPanel(); refreshMap({ keepView: true }); } },
+          t(x.complete ? 'leave.other' : 'leave.otherOpen', { leave: x.leave < 1 ? t('leave.nowShort') : clock(x.leave), time: x.complete ? clock(x.arrive) : '' }));
+      })) : null));
   }
 
   // The bus followed on the map: the one you picked if it's still coming, else the nearest moving one.
@@ -1155,6 +1315,8 @@
     var all = [];
     j.legs.forEach(function (l) { if (l.type === 'bus') all = all.concat(nextBuses(l).list); });
     if (S.follow && all.some(function (x) { return x.bus.bus_id === S.follow; })) return S.follow;
+    var way = wayFor(j);
+    if (way && way.firstId) return way.firstId;
     var first = firstBusLeg(j), nb = first && nextBuses(first);
     return nb && nb.moving ? nb.moving.bus.bus_id : null;
   }
@@ -1221,8 +1383,8 @@
   }
 
   // While you wait: the stops the bus is passing on its way to yours, passed ones ticked.
-  function approachBlock(leg, idx, defOpen) {
-    var x = nextBuses(leg).moving;
+  function approachBlock(leg, idx, defOpen, want) {
+    var x = nextBuses(leg, want).moving;
     if (!x || x.gap <= 30) return null;
     var R = legRange(leg), p = busPlace(x.bus, R.route, R.dir), id = 'ap-' + legKey(idx);
     var open = S.open[id] != null ? S.open[id] : defOpen, rows = [];
@@ -1271,7 +1433,9 @@
     if (!S.order.length) append(body, h('div', { class: 'empty' }, icon('directions_bus'), h('p', { text: t('results.noHelp') })));
     S.order.forEach(function (i, pos) {
       var j = r.journeys[i], first = firstBusLeg(j);
-      var lv = first ? legLive(first) : null;
+      var way = first && !trafficPending(j) ? wayFor(j) : null;
+      var lv = first ? legLive(first, way && way.firstId) : null;
+      var leave = way ? leaveText(j, way) : '', change = way ? changeText(j, way) : missText(j);
       // The first bus has its own live line; later ones are only mentioned when nothing is coming.
       var later = j.legs.filter(function (l) { return l.type === 'bus' && l !== first && legTracked(l) === false; })
         .map(function (l) { return l.routeId; }).filter(function (id, k, a) { return a.indexOf(id) === k; });
@@ -1279,16 +1443,18 @@
       var card = h('button', {
         class: 'opt', type: 'button', 'aria-current': String(i === S.sel),
         'aria-label': t('results.option', { n: pos + 1 }) + ': ' + factsText(j) + '. ' + stripLabel(j) +
-          (first ? '. ' + t('results.boardAt', { stop: stopName(first.board) }) : '') + (lv ? '. ' + lv.text : '') + (laterText ? '. ' + laterText : ''),
+          (first ? '. ' + t('results.boardAt', { stop: stopName(first.board) }) : '') + (leave ? '. ' + leave : '') + (change ? '. ' + change : '') + (lv ? '. ' + lv.text : '') + (laterText ? '. ' + laterText : ''),
         onClick: function () {
           track('option-opened', { rank: pos + 1, buses: j.direct ? 0 : j.transfers + 1, direct: !!j.direct });
-          S.sel = i; S.view = 'detail'; S.depLeg = null; S.follow = null; renderPanel(); refreshMap(); setSheet('peek'); body.scrollTop = 0;
+          S.sel = i; S.view = 'detail'; S.depLeg = null; S.follow = null; renderPanel(); refreshMap(); setSheet('peek'); body.scrollTop = 0; needTraffic();
         },
         onMouseenter: function () { if (!mobileMQ.matches && G.ok) refreshMap({ preview: i, keepView: true }); },
         onFocus: function () { if (!mobileMQ.matches && G.ok) refreshMap({ preview: i, keepView: true }); }
       },
         facts(j),
         routeStrip(j),
+        leave ? h('div', { class: 'opt-leave' }, icon('schedule'), h('span', { text: leave })) : null,
+        change ? h('div', { class: 'opt-change' + (!way || way.tight || !way.complete ? ' warn' : ''), text: change }) : null,
         first ? h('div', { class: 'opt-board', text: t('results.boardAt', { stop: stopName(first.board) }) }) : null,
         lv ? liveLine(lv, null, i === S.sel) : null,
         laterText ? liveLine({ cls: 'none', text: laterText }) : null);
@@ -1330,8 +1496,9 @@
       h('div', { class: 'dh-actions' }, saveButton(j)),
       routeStrip(j)));
     append(body, meCard(j));
-    var firstBus = firstBusLeg(j);
+    var firstBus = firstBusLeg(j), timed = detailTimes(j), way = timed.way;
     if (firstBus) append(body, liveNote());
+    if (!timed.riding) append(body, leaveCard(j));
 
     var tl = h('ol', { class: 'timeline' });
     function node(name, opts) {
@@ -1354,12 +1521,11 @@
     var lastNodeStop = null, riding = null;
     j.legs.forEach(function (leg, idx) {
       if (leg.type === 'walk' || leg.type === 'tuk') {
-        // The way there is Google Maps' job: a link, which costs nothing (no API call). No distance
-        // or time here: Google Maps gives the real ones.
+        // Time and distance from Google's real route; the turn-by-turn way is a link to Google Maps.
         var tuk = leg.type === 'tuk', mode = tuk ? 'driving' : 'walking';
         seg(leg.type, null, h('div', { class: 'walk-row' },
           icon(tuk ? 'local_taxi' : 'directions_walk'),
-          h('span', { class: 'walk-text', text: t(tuk ? 'detail.tuk' : 'detail.walk') }),
+          h('span', { class: 'walk-text', text: t(tuk ? 'detail.tukFor' : 'detail.walkFor', { time: mins(legMins(leg)), dist: (legWalk(leg).estimated ? '~' : '') + fmtDist(legWalk(leg).m) }) }),
           h('a', { class: 'chip-btn maps-link', href: gmapsUrl(leg.from, leg.to, mode), target: '_blank', rel: 'noopener',
             onClick: function () { track('maps-link', { mode: mode }); },
             'aria-label': t(tuk ? 'detail.drivingLink' : 'detail.walkingLink') }, t('detail.openMaps'), icon('open_in_new'))));
@@ -1370,8 +1536,10 @@
       if (!samePole(lastNodeStop, leg.board)) node(stopName(leg.board), { color: leg.color });
       var key = legKey(idx), ride = rideBus(leg, key);
       if (ride) riding = riding || ride.bus_id;
-      else { var nx = nextBuses(leg).moving; S.watch[key] = nx ? { id: nx.bus.bus_id, gap: nx.gap } : null; }
-      var ls = ride ? rideLive(leg, ride) : legLive(leg);
+      else { var nx = nextBuses(leg, wantAt(idx)).moving; S.watch[key] = nx ? { id: nx.bus.bus_id, gap: nx.gap } : null; }
+      var ls = ride ? rideLive(leg, ride) : legLive(leg, wantAt(idx));
+      var bt = way && way.boards[idx], when = !bt ? '' : ride ? t('time.getOff', { time: clock(bt.off) })
+        : bt.ready != null ? t('time.change', { time: clock(bt.at), wait: mins(bt.at - bt.ready) }) : t('time.bus', { time: clock(bt.at) });
       var n = leg.stopIds.length - 1, mids = leg.stopIds.slice(1, -1), listId = 'mid-' + key;
       var rideText = t('detail.ride', { stops: t('stops', { n: n }), dist: fmtDist(leg.m) });
       // "towards Kadawatha": the bus's direction, so it doesn't read as where the bus is now.
@@ -1399,6 +1567,7 @@
           onClick: function () { track('bus-list-opened', { route: leg.routeId }); S.depLeg = idx; renderPanel(); body.scrollTop = 0; }
         },
           line,
+          when ? h('span', { class: 'bus-when', text: when }) : null,
           liveLine(ls, icon('chevron_right'), ride ? true : leg === firstBus && !riding)),
         ride ? h('button', {
           class: 'text-btn not-on', type: 'button',
@@ -1406,16 +1575,17 @@
             if (S.me[key]) { S.me[key].on = false; S.me[key].no = true; }
             S.notOn[key] = S.ride[key]; delete S.ride[key]; renderPanel();
           }
-        }, t('ride.notOn')) : approachBlock(leg, idx, leg === firstBus),
+        }, t('ride.notOn')) : approachBlock(leg, idx, leg === firstBus, wantAt(idx)),
         rows.length ? h('button', {
           class: 'text-btn', type: 'button', 'aria-expanded': String(midOpen), 'aria-controls': listId, onClick: toggler(listId, midList)
         }, icon('expand_more'), rideText) : h('div', { class: 'ride-text', text: rideText }),
         rows.length ? midList : null
       ]);
-      node(stopName(leg.alight), { color: leg.color });
+      node(stopName(leg.alight), { color: leg.color, meta: bt && !ride ? t('time.about', { time: clock(bt.off) }) : null });
       lastNodeStop = leg.alight;
     });
-    node(pointName(S.result.to), { cls: 'dest', meta: viaNote(S.result.to, 'from') });
+    node(pointName(S.result.to), { cls: 'dest', meta: [way && way.complete ? t('time.about', { time: clock(way.arrive) }) : null, viaNote(S.result.to, 'from')].filter(Boolean).join(', ') || null });
+    function wantAt(i) { var b = way && way.boards[i]; return b && b.id; }
     if (riding) { live.highlight = riding; highlightBus(); showBusesFor(); }   // ring the bus you're on
     // Each stop carries the line that leaves it down to its row's end, so lines join stop to stop.
     [].forEach.call(tl.children, function (li) {
@@ -1426,6 +1596,19 @@
     });
     body.appendChild(tl);
     append(body, footLine());
+  }
+
+  // Times for the open trip: from before you leave, or from the bus you're on.
+  function detailTimes(j) {
+    if (j.direct || noBuses() || trafficPending(j)) return { way: null, riding: false };
+    for (var i = j.legs.length - 1; i >= 0; i--) {
+      if (j.legs[i].type !== 'bus') continue;
+      var on = rideBus(j.legs[i], legKey(i));
+      if (!on) continue;
+      var R = legRange(j.legs[i]);
+      return { riding: true, way: window.Timing.onward(stepsOf(j), i, busMins(R.route, R.dir, on.along, Math.max(on.along, R.alightAt))) };
+    }
+    return { riding: false, way: wayFor(j) };
   }
 
   // Every tracked bus heading to this stop of the trip, nearest first, with how far it is.
@@ -1440,9 +1623,10 @@
         h('div', { class: 'dh-sub', text: t('dep.at', { stop: stopName(leg.board) }) }))));
     if (live.count == null || !live.buses) { append(body, h('div', { class: 'dep-note', text: t('dep.unavailable') })); return; }
     if (!nb.list.length) append(body, h('div', { class: 'dep-note', text: t('dep.none', { route: leg.routeId }) }));
-    var ul = h('ul', { class: 'dep-list' });
+    var ul = h('ul', { class: 'dep-list' }), at = legRange(leg);
     nb.list.forEach(function (x) {
-      var when = x.gap <= 30 ? t('dep.atStop') : x.stopped ? tidy(t('dep.stopped', { time: stillFor(x.bus) })) : t('dep.away', { dist: fmtDist(x.gap) });
+      var when = x.gap <= 30 ? t('dep.atStop') : x.stopped ? tidy(t('dep.stopped', { time: stillFor(x.bus) }))
+        : t('dep.awayAt', { dist: fmtDist(x.gap), time: clock(busMins(at.route, at.dir, Math.max(0, x.bus.along), at.boardAt)) });
       var main = x.waiting ? h('div', { class: 'dep-when', text: tidy(t('dep.waiting', { stop: nb.from, time: stillFor(x.bus) })) })
         : h('div', { class: 'dep-when live' + (x.stopped ? '' : ' ok') }, liveDot(), when);
       var sub = x.waiting ? t('dep.notPublished', { dist: fmtDist(x.gap) })
@@ -1617,6 +1801,7 @@
     }
     document.querySelectorAll('.live-status').forEach(function (el) { el.textContent = liveStatusText(); });
     updateLiveLines();
+    needTraffic();
   }
 
   function drawLive(buses) {
@@ -1678,8 +1863,7 @@
   }
 
   /* ---------- where each tracked bus is on its route ----------
-   * Distances along the route are measured, not estimated. No bus times: Lanka Metro publishes none,
-   * and Google's traffic times cost too much to ask per rider. */
+   * Distances along the route are measured, not estimated. */
   var geomCache = {};
 
   function dirGeom(routeId, dir) {
@@ -2444,5 +2628,5 @@
   initGoogle().then(pollLive);
 
   // Exposed for debugging in the browser console.
-  window.MetroApp = { state: S, net: net, plan: runPlan, setPoint: setPoint, live: live, busesTo: busesTo, dirGeom: dirGeom };
+  window.MetroApp = { state: S, net: net, plan: runPlan, setPoint: setPoint, live: live, busesTo: busesTo, dirGeom: dirGeom, busMins: busMins, waysFor: waysFor, BUS: BUS };
 })();

@@ -277,6 +277,18 @@ a:hover { text-decoration-color: var(--ink); }
 .live-note { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--mist); font-size: 13px; color: var(--ink); }
 .live-note > .ms { font-size: 18px; color: var(--slate); flex: none; }
 .opt .live { margin-top: 2px; }
+/* When to leave: the answer people came for, so it leads the option and the directions. */
+.opt-leave { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.opt-leave .ms { font-size: 18px; flex: none; }
+.opt-change { font-size: 14px; color: var(--slate); }
+.opt-change.warn, .leave-warn { color: #9a4b00; }
+.leave-card { display: flex; gap: 10px; margin: 12px 16px 0; padding: 12px 14px; border-radius: 10px; background: var(--signal-soft); font-variant-numeric: tabular-nums; }
+.leave-card > .ms { font-size: 22px; color: var(--signal); flex: none; }
+.leave-main { min-width: 0; flex: 1; font-size: 14px; }
+.leave-big { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.leave-others { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; color: var(--slate); }
+.leave-others .chip-btn { height: 34px; padding: 0 12px; font-size: 13px; }
+.bus-when { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .list-note { padding: 12px 16px 0; font-size: 13px; color: var(--slate); }
 
 /* ---------- buttons ---------- */
