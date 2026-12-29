@@ -156,10 +156,12 @@
   }
 
   function baseName(name) { return name.replace(/\s+0?\d+$/, '').trim(); }
+  // One station per stop as Lanka Metro groups its poles (s.place), so Nugegoda and Nugegoda 2 stay apart.
   var stations = {};
+  function placeName(s) { return s.place || baseName(s.name); }
   window.METRO_DATA.stops.forEach(function (s) {
-    var k = baseName(s.name).toLowerCase();
-    (stations[k] = stations[k] || { key: k, name: baseName(s.name), codes: [] }).codes.push(s);
+    var k = placeName(s).toLowerCase();
+    (stations[k] = stations[k] || { key: k, name: placeName(s), codes: [] }).codes.push(s);
   });
   Object.keys(stations).forEach(function (k) {
     var st = stations[k], n = st.codes.length;
@@ -169,7 +171,7 @@
     // Sinhala and Tamil names from the first pole that has them, so people can search in either.
     ['si', 'ta'].forEach(function (l) {
       var named = st.codes.filter(function (s) { return s[l]; })[0];
-      if (named) st[l] = baseName(named[l]);
+      if (named) st[l] = /\d$/.test(st.name) ? named[l] : baseName(named[l]);
     });
   });
   function stationName(st) { return (I.lang !== 'en' && st[I.lang]) || st.name; }
@@ -538,7 +540,7 @@
         }, badge(x.route), h('span', { text: t('towards', { to: dirTo(x.route, x.dir) }) }));
       });
     }
-    var st = stations[baseName(s.name).toLowerCase()];
+    var st = stations[placeName(s).toLowerCase()];
     var node = h('div', { class: 'stop-pop' },
       h('h3', { text: stopName(id) }),
       h('div', { class: 'pop-rows' }, rows(here)),
@@ -925,9 +927,9 @@
       rank.forEach(function (x) { x.at = rate(x.j); });
       rank.sort(function (a, b) { return a.at - b.at; });
     }
-    var soonest = Math.min.apply(null, plain.map(function (j) { var w = timed(j); return w ? w.arrive : Infinity; })), room = MIN_OPTIONS - plain.length, more = [];
+    var soonest = Math.min.apply(null, plain.map(function (j) { var w = timed(j); return w ? w.arrive : Infinity; })), room = MIN_OPTIONS - plain.filter(function (j) { return !overBy(j); }).length, more = [];
     rank.forEach(function (x) {
-      if (more.length < room && x.j.transfers === changes) more.push(x.j);
+      if (more.length < room && x.j.transfers === changes && !overBy(x.j)) more.push(x.j);
       else if (more.length < MIN_OPTIONS && x.w && x.w.arrive < soonest - CLEARLY_SOONER) { more.push(x.j); soonest = x.w.arrive; }
     });
     r.journeys = base.concat(more);
@@ -1359,7 +1361,7 @@
       }).map(function (x) { return { id: x.bus.bus_id, eta: busMins(R.route, R.dir, Math.max(0, x.bus.along), R.boardAt) }; });
       var due = yetToLeave(R);
       if (due) { buses = buses.concat(due).sort(function (a, b) { return a.eta - b.eta; }); notLeft = false; }
-      return { type: 'bus', ride: busMins(R.route, R.dir, R.boardAt, R.alightAt), buses: buses, notLeft: notLeft, over: !!due && !TT.anyLeft(R.route, R.dir, Date.now()) };
+      return { type: 'bus', ride: busMins(R.route, R.dir, R.boardAt, R.alightAt), buses: buses, notLeft: notLeft, over: !!due && !TT.anyLeft(R.route, R.dir) };
     });
   }
   function waysFor(j) { return !j || j.direct || noBuses() ? [] : window.Timing.plan(stepsOf(j)); }
@@ -1409,6 +1411,14 @@
     return at.length >= 3 ? (at[at.length - 1] - at[0]) / (at.length - 1) : null;
   }
 
+  // The route whose last bus for this trip has gone, by the timetable; '' if the trip can still be done.
+  function overBy(j) {
+    if (j.direct || noBuses() || trafficPending(j)) return '';
+    var steps = stepsOf(j), w = waysFor(j)[0], first = j.legs.indexOf(firstBusLeg(j)), n = w ? w.stop : first;
+    if (w && (w.complete || w.why === 'far')) return '';
+    return steps[n].over ? j.legs[n].routeId : '';
+  }
+
   // One line for an option: when to leave and when you'd get there, or how far it can be timed.
   function leaveText(j, w) {
     var leave = w.leave < 1 ? t('leave.now') : t('leave.at', { time: clock(w.leave) });
@@ -1420,7 +1430,6 @@
   function changeText(j, w) {
     if (!j.transfers) return '';
     if (!w.complete) {
-      if (stepsOf(j)[w.stop].over) return t('leave.over', { route: j.legs[w.stop].routeId });
       var next = j.legs[w.stop], gap = gapMins(next), soonest = w.why === 'far' ? 0 : fromStart(next);
       if (soonest > w.reach + 2) return t('leave.notBefore', { route: next.routeId, time: clock(soonest) });
       return t(gap ? 'leave.openGap' : 'leave.open', { route: next.routeId, gap: gap && mins(gap) });
@@ -1434,7 +1443,6 @@
   function missText(j) {
     var first = firstBusLeg(j);
     if (!first || noBuses() || trafficPending(j) || waysFor(j).length) return '';
-    if (stepsOf(j)[j.legs.indexOf(first)].over) return t('leave.over', { route: first.routeId });
     return nextBuses(first).moving && legRange(first).board > 0 ? t('leave.miss', { route: first.routeId }) : '';
   }
 
@@ -1442,7 +1450,9 @@
   function leaveCard(j) {
     if (j.direct || noBuses()) return null;
     if (trafficPending(j)) return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' }, h('div', { class: 'leave-sub', text: t('leave.working') })));
-    var ways = waysFor(j), w = wayFor(j, ways);
+    var ways = waysFor(j), w = wayFor(j, ways), over = overBy(j);
+    if (over) return h('div', { class: 'leave-card over' }, icon('schedule'), h('div', { class: 'leave-main' },
+      h('div', { class: 'leave-big', text: t('leave.notToday') }), h('div', { class: 'leave-sub', text: t('leave.over', { route: over }) })));
     if (!w) return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' }, h('div', { class: 'leave-sub', text: missText(j) || t(stepsOf(j).filter(function (s) { return s.type === 'bus'; })[0].notLeft ? 'leave.firstNotLeft' : 'leave.nothing') })));
     var change = changeText(j, w), others = ways.filter(function (x) { return x !== w; }).slice(0, 3);
     return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' },
@@ -1567,16 +1577,24 @@
         S.order.length ? h('div', { class: 'lh-sub', text: t(!metroHelps ? 'results.noHelp' : noBuses() ? 'results.sorted' : 'results.best') }) : null),
       saveButton(r.journeys[S.order[0]])));
     if (metroHelps) append(body, liveNote());
+    // Every way without a tuk has had its last bus: say so once, at the top.
+    var plain = r.journeys.filter(function (j) { return !j.direct && !usesTuk(j); });
+    if (plain.length && plain.every(overBy)) {
+      append(body, h('div', { class: 'live-note' }, icon('schedule'),
+        t(r.journeys.some(function (j) { return usesTuk(j) && !overBy(j) && timed(j); }) ? 'results.overTuk' : 'results.over')));
+    }
     if (!S.order.length) append(body, h('div', { class: 'empty' }, icon('directions_bus'), h('p', { text: t('results.noHelp') })));
     S.order.forEach(function (i, pos) {
       var j = r.journeys[i], first = firstBusLeg(j);
       var way = first && !trafficPending(j) ? wayFor(j) : null;
       var lv = first ? legLive(first, way && way.firstId, way && way.boards[j.legs.indexOf(first)]) : null;
-      var leave = way ? leaveText(j, way) : '', change = way ? changeText(j, way) : missText(j);
+      var over = first ? overBy(j) : '';
+      var leave = way && !over ? leaveText(j, way) : '', change = over ? t('leave.over', { route: over }) : way ? changeText(j, way) : missText(j);
+      if (over) lv = null;
       // The first bus has its own live line; later ones are only mentioned when nothing is coming.
       var later = j.legs.filter(function (l) { return l.type === 'bus' && l !== first && legTracked(l) === false; })
         .map(function (l) { return l.routeId; }).filter(function (id, k, a) { return a.indexOf(id) === k; });
-      var laterText = later.length ? t('results.untracked', { routes: later.join(', ') }) : '';
+      var laterText = later.length && !over ? t('results.untracked', { routes: later.join(', ') }) : '';
       var card = h('button', {
         class: 'opt', type: 'button', 'aria-current': String(i === S.sel),
         'aria-label': t('results.option', { n: pos + 1 }) + ': ' + (tags[i] ? tags[i].join(', ') + '. ' : '') + factsText(j) + '. ' + stripLabel(j) +

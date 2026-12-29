@@ -75,10 +75,10 @@
       return { leaves: leaves, due: trip.t, plate: trip.plate, bus: b || null };
     }).filter(Boolean).sort(function (a, b) { return a.leaves - b.leaves; });
   }
-  // Is anything at all still due to set off this way today? null when unknown.
-  function anyLeft(routeId, dir, now) {
-    var g = got[routeId];
-    return g && g.dirs && g.day === dayStart(now) ? g.dirs[dir].some(function (x) { return x.t > now; }) : null;
+  // Is anything due to set off this way later today than toLeave() looks? null when unknown.
+  function anyLeft(routeId, dir) {
+    var g = got[routeId], now = Date.now();
+    return g && g.dirs && g.day === dayStart(now) ? g.dirs[dir].some(function (x) { return x.t > now + AHEAD; }) : null;
   }
   function pending(routeId) { return !!(got[routeId] && got[routeId].loading && !got[routeId].dirs); }
 
