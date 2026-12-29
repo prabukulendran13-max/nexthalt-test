@@ -304,9 +304,9 @@
   }
   // The places to change between bus k and bus k + 1: [{ off, on, m }] as stop numbers on each route.
   // The least walk, the first and last chance, and a few between, all within CHANGE_EXTRA of the least walk.
-  var CHANGE_EXTRA = 150, CHANGE_TRIES = 7;
+  var CHANGE_EXTRA = 350, CHANGE_TRIES = 7;
   function changesOf(net, j, k) {
-    var r = ridesOf(net, j), a = r[k], b = r[k + 1], all = [], i, x;
+    var r = ridesOf(net, j), a = r[k], b = r[k + 1], all = [], i;
     for (i = a.from + 1; i < a.p.stops.length; i++) {
       net.near[a.p.stops[i]].forEach(function (n) {
         for (var on = b.p.stops.indexOf(n.id); on !== -1 && on < b.to; on = b.p.stops.indexOf(n.id, on + 1)) all.push({ off: i, on: on, m: n.m });
@@ -318,10 +318,13 @@
       if (c.m <= least + CHANGE_EXTRA && (!byOffStop[c.off] || c.m < byOffStop[c.off].m)) byOffStop[c.off] = c;
     });
     var list = Object.keys(byOffStop).map(Number).sort(function (p, q) { return p - q; }).map(function (o) { return byOffStop[o]; });
-    if (list.length <= CHANGE_TRIES) return list;
-    var out = [];
-    for (x = 0; x < CHANGE_TRIES; x++) out.push(list[Math.round(x * (list.length - 1) / (CHANGE_TRIES - 1))]);
-    return out;
+    // Those with hardly any more walking, and separately those with a short walk between two stops.
+    function spread(l) {
+      if (l.length <= CHANGE_TRIES) return l;
+      for (var out = [], n = 0; n < CHANGE_TRIES; n++) out.push(l[Math.round(n * (l.length - 1) / (CHANGE_TRIES - 1))]);
+      return out;
+    }
+    return spread(list.filter(function (c) { return c.m <= least + 60; })).concat(spread(list.filter(function (c) { return c.m > least + 60; })));
   }
   function changeAt(net, j, k, c) {
     var rides = ridesOf(net, j), legs = [], off = 0, ride = 0, first = j.legs[0], last = j.legs[j.legs.length - 1];
