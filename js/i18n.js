@@ -112,6 +112,8 @@
     "leave.waits": "Wait about {wait} in all when you change",
     "leave.tight": "Tight change at {stop}: about {wait}",
     "leave.rush": "This bus is close, so you'll need to be quick.",
+    "live.leaves": "Your bus leaves {stop} about {time}",
+    "leave.over": "No more {route} buses for this today",
     "leave.notBefore": "No tracked {route} for your change before about {time}",
     "leave.open": "Too early to time the {route} for your change",
     "leave.openGap": "Too early to time the {route} for your change. They're about {gap} apart now.",

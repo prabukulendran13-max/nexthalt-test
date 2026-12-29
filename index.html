@@ -19,7 +19,7 @@
   <!-- Visitor counts and app actions (Umami: no cookies, nothing that identifies a person). Only counted on
        the live site, so local tests don't add to it; add the final web address here when the site moves. -->
   <script defer src="https://cloud.umami.is/script.js" data-website-id="00e4a288-ebc8-463e-aa2b-94426d8d7b85" data-domains="nexthalt.veriteresearch.org,veriteit.github.io"></script>
-  <link rel="stylesheet" href="styles.css?v=20261229185151">
+  <link rel="stylesheet" href="styles.css?v=20261229191232">
 </head>
 <body>
   <div id="app">
@@ -202,9 +202,10 @@
                 allowed for, using times measured from real buses.</p>
               <p>For a change of bus, it tries every bus you could catch first and picks the trip with the least waiting
                 at the change, unless that would get you there much later. "Leave at" is 2 minutes earlier than the walk needs.</p>
-              <p>The times are estimates and change as buses move. NextHalt only times buses that are already on the road and
-                due at your stop within about 40 minutes; a bus that hasn't set off can't be timed, because departure times
-                aren't published. It can't plan for later today or tomorrow.</p>
+              <p>For a bus that hasn't set off, it uses Lanka Metro's timetable to say when it leaves its first stop, and
+                traffic after that. If the last bus has gone, it says so.</p>
+              <p>The times are estimates and change as buses move, and the further ahead, the rougher they are. It plans for
+                leaving soon, not for tomorrow.</p>
             </details>
             <details>
               <summary>Where does the live information come from?</summary>
@@ -303,7 +304,7 @@
               <summary>Technical details</summary>
               <ul>
                 <li><strong>Lanka Metro endpoints</strong>: its public network file for routes, stops and
-                  fares; lankametro.lk/api/places for landmarks; metrobusapiprod.eimsky.com for live buses.</li>
+                  fares; lankametro.lk/api/places for landmarks; metrobusapiprod.eimsky.com for live buses and the timetable.</li>
                 <li><strong>Journey search</strong>: round by round, the method OpenTripPlanner uses: one bus, then two,
                   and so on, up to 5 changes.</li>
                 <li><strong>Live buses</strong>: each bus is placed on its route's road. One more than 150 m away is
@@ -317,14 +318,15 @@
     </div>
   </div>
 
-  <script src="config.js?v=20261229185151"></script>
-  <script src="js/i18n.js?v=20261229185151"></script>
-  <script src="js/data.js?v=20261229185151"></script>
-  <script src="js/planner.js?v=20261229185151"></script>
-  <script src="js/account.js?v=20261229185151"></script>
-  <script src="js/livefeed.js?v=20261229185151"></script>
-  <script src="js/groutes.js?v=20261229185151"></script>
-  <script src="js/timing.js?v=20261229185151"></script>
-  <script src="js/app.js?v=20261229185151"></script>
+  <script src="config.js?v=20261229191232"></script>
+  <script src="js/i18n.js?v=20261229191232"></script>
+  <script src="js/data.js?v=20261229191232"></script>
+  <script src="js/planner.js?v=20261229191232"></script>
+  <script src="js/account.js?v=20261229191232"></script>
+  <script src="js/livefeed.js?v=20261229191232"></script>
+  <script src="js/groutes.js?v=20261229191232"></script>
+  <script src="js/timing.js?v=20261229191232"></script>
+  <script src="js/timetable.js?v=20261229191232"></script>
+  <script src="js/app.js?v=20261229191232"></script>
 </body>
 </html>

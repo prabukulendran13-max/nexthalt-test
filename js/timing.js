@@ -3,7 +3,8 @@
  * A trip is a list of steps, in minutes from now:
  *   { type: 'move', min }                                   a walk or tuk
  *   { type: 'bus', ride, buses: [{ id, eta }], notLeft }    buses still to come to your stop, soonest
- *                                                           first; notLeft = one is waiting to start
+ *                                                           first; notLeft = one is waiting to start,
+ *                                                           and nothing says when it goes
  * Every bus you could still catch first is tried; at each change you take the first bus that comes
  * after you get there. Of these, the best is the one that gets you there soonest, with every minute
  * spent waiting at a change counted twice (so waiting less wins unless it costs you more time). */
@@ -13,7 +14,7 @@
     buffer: 2,        // be at the first stop this long before the bus
     change: 1,        // at a change, a bus due sooner than this after you arrive isn't counted on
     tight: 3,         // a change with less than this to spare is called tight
-    boardWithin: 40   // how far ahead a bus can be timed at your stop
+    boardWithin: 150  // how far ahead a bus can be timed at your stop
   };
 
   function follow(steps, from, t, o) {
@@ -30,7 +31,7 @@
       var w = next.eta - t;
       r.waits[n] = w; r.wait += w;
       if (w < o.tight) { r.tight = true; r.tightAt = r.tightAt == null ? n : r.tightAt; }
-      r.boards[n] = { id: next.id, at: next.eta, off: next.eta + s.ride, ready: t };
+      r.boards[n] = { id: next.id, at: next.eta, off: next.eta + s.ride, ready: t, bus: next };
       t = next.eta + s.ride;
     }
     r.arrive = t;
@@ -47,7 +48,7 @@
       var spare = b.eta - access;
       if (spare < 0 || b.eta > o.boardWithin) return;
       var r = follow(steps, i + 1, b.eta + first.ride, o);
-      r.boards[i] = { id: b.id, at: b.eta, off: b.eta + first.ride };
+      r.boards[i] = { id: b.id, at: b.eta, off: b.eta + first.ride, bus: b };
       r.firstId = b.id;
       r.leave = Math.max(0, spare - o.buffer);
       r.rush = spare < o.buffer;

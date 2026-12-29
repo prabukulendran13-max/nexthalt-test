@@ -13,6 +13,7 @@
   var PLACES_KEY = String(cfg.GOOGLE_PLACES_API_KEY || '').trim() || KEY;
   var MP = window.MetroPlanner;
   var GR = window.GRoutes;   // Google's walking routes and traffic
+  var TT = window.Timetable;  // Lanka Metro's timetable, for buses that haven't set off
   var I = window.I18N, t = I.t;
   var ACC = window.MetroAccount;
   var net = MP.buildNetwork(window.METRO_DATA);
@@ -896,6 +897,7 @@
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
       var next = s.buses.filter(function (b) { return b.eta >= at; })[0];
+      if (!next && s.over) { at += 24 * 60; return; }   // no more today: last in the list
       var wait = next ? next.eta - at : Math.max(fromStart(j.legs[n]) - at, (gapMins(j.legs[n]) || spreadMins(j.legs[n])) / 2);
       if (onBus) waited += wait;
       onBus = true;
@@ -1297,8 +1299,13 @@
 
   // One bus leg's live line (null when no bus is tracked anywhere). cls 'ok' = from a tracked bus,
   // 'none' = none of them is coming.
-  function legLive(leg, want) {
+  function legLive(leg, want, board) {
     if (noBuses()) return null;
+    // Your bus hasn't set off: say when it's due to.
+    if (board && board.bus && board.bus.leaves != null) {
+      var from = stopName(net.routes[leg.routeId].dirs[leg.patternKey.split(':')[1]].stops[0]);
+      return { cls: 'none', text: t('live.leaves', { stop: from, time: clock(board.bus.leaves) }) };
+    }
     var nb = nextBuses(leg, want), b = nb.moving, yours = b && want && b.bus.bus_id === want;
     if (b && b.gap <= 30) return { cls: 'ok', text: t(yours ? 'live.yoursAtStop' : 'live.atStop') };
     if (b) {
@@ -1314,7 +1321,9 @@
    * slower than the cars around it, so its time is Google's driving time × BUS.drive, plus BUS.stop
    * seconds for each stop on the way. Both numbers were fitted to real buses. The choosing
    * is in timing.js. */
-  var BUS = { drive: 1.06, stop: 22 };   // measured on the evening of 29 Dec 2026
+  // 29 Dec 2026, 6:25-7:10 pm, 73 buses, tested on buses left out of the fit: typically 1 minute off for a
+  // bus 5-10 minutes away and 2 minutes off at 20-40 (4 in 5 within 4 minutes). Weekend and morning not checked.
+  var BUS = { drive: 1.3, stop: 2 };
   var ROUTE_KMH = { CM01: 19.2, CM02: 20.9, CM03: 24.3, CM04: 22.6, CM05: 21.9, CM08: 24.9 }, ANY_KMH = 21;   // without traffic
 
   function busMins(routeId, dir, from, to) {
@@ -1322,6 +1331,19 @@
     if (sec == null) return (to - from) / 1000 / (ROUTE_KMH[routeId] || ANY_KMH) * 60;
     var stops = g.stopAt.filter(function (a) { return a > from + 15 && a < to - 15; }).length;
     return (sec * BUS.drive + stops * BUS.stop) / 60;
+  }
+
+  // Buses that haven't left the first stop yet, by the timetable: { id, eta at your stop, leaves }.
+  // null when the timetable isn't in.
+  function yetToLeave(R) {
+    var now = Date.now(), run = busMins(R.route, R.dir, 0, R.boardAt);
+    var list = TT.toLeave(R.route, R.dir, live.buses || [], function (b) {
+      var g = dirGeom(b.dir.route.id, b.dir.key);
+      return busMins(b.dir.route.id, b.dir.key, Math.max(0, b.along), g.stopAt[g.stopAt.length - 1]);
+    }, now);
+    return list && list.map(function (x) {
+      return { id: x.bus ? x.bus.bus_id : 'due:' + x.due + x.plate, eta: (x.leaves - now) / 60000 + run, leaves: (x.leaves - now) / 60000, due: x.due };
+    });
   }
 
   // The trip as steps for timing.js.
@@ -1335,7 +1357,9 @@
         if (idle) notLeft = true;
         return !idle && !x.stopped;
       }).map(function (x) { return { id: x.bus.bus_id, eta: busMins(R.route, R.dir, Math.max(0, x.bus.along), R.boardAt) }; });
-      return { type: 'bus', ride: busMins(R.route, R.dir, R.boardAt, R.alightAt), buses: buses, notLeft: notLeft };
+      var due = yetToLeave(R);
+      if (due) { buses = buses.concat(due).sort(function (a, b) { return a.eta - b.eta; }); notLeft = false; }
+      return { type: 'bus', ride: busMins(R.route, R.dir, R.boardAt, R.alightAt), buses: buses, notLeft: notLeft, over: !!due && !TT.anyLeft(R.route, R.dir, Date.now()) };
     });
   }
   function waysFor(j) { return !j || j.direct || noBuses() ? [] : window.Timing.plan(stepsOf(j)); }
@@ -1353,7 +1377,7 @@
 
   // Is traffic still being fetched for a bus in this trip? Then its times wait, so they don't jump.
   function trafficPending(j) {
-    return j.legs.some(function (l) { return l.type === 'bus' && GR.trafficPending(l.patternKey); });
+    return j.legs.some(function (l) { return l.type === 'bus' && (GR.trafficPending(l.patternKey) || TT.pending(l.routeId)); });
   }
   // Traffic for the buses in the options on screen (the first four), or in the open trip.
   function needTraffic() {
@@ -1366,7 +1390,7 @@
         if (l.type !== 'bus' || asked[l.patternKey]) return;
         asked[l.patternKey] = true;
         var k = l.patternKey.split(':');
-        jobs.push(GR.loadTraffic(l.patternKey, dirGeom(k[0], k[1])));
+        jobs.push(GR.loadTraffic(l.patternKey, dirGeom(k[0], k[1])), TT.load(net.routes[k[0]]));
       });
     });
     var had = js.some(function (j) { return j && trafficPending(j); });
@@ -1396,6 +1420,7 @@
   function changeText(j, w) {
     if (!j.transfers) return '';
     if (!w.complete) {
+      if (stepsOf(j)[w.stop].over) return t('leave.over', { route: j.legs[w.stop].routeId });
       var next = j.legs[w.stop], gap = gapMins(next), soonest = w.why === 'far' ? 0 : fromStart(next);
       if (soonest > w.reach + 2) return t('leave.notBefore', { route: next.routeId, time: clock(soonest) });
       return t(gap ? 'leave.openGap' : 'leave.open', { route: next.routeId, gap: gap && mins(gap) });
@@ -1408,7 +1433,9 @@
   // A bus is coming but you can't get to the stop before it, and there's none behind it.
   function missText(j) {
     var first = firstBusLeg(j);
-    return first && !noBuses() && !trafficPending(j) && nextBuses(first).moving && !waysFor(j).length && legRange(first).board > 0 ? t('leave.miss', { route: first.routeId }) : '';
+    if (!first || noBuses() || trafficPending(j) || waysFor(j).length) return '';
+    if (stepsOf(j)[j.legs.indexOf(first)].over) return t('leave.over', { route: first.routeId });
+    return nextBuses(first).moving && legRange(first).board > 0 ? t('leave.miss', { route: first.routeId }) : '';
   }
 
   // At the top of the directions: when to leave, and the other buses you could take instead.
@@ -1544,7 +1571,7 @@
     S.order.forEach(function (i, pos) {
       var j = r.journeys[i], first = firstBusLeg(j);
       var way = first && !trafficPending(j) ? wayFor(j) : null;
-      var lv = first ? legLive(first, way && way.firstId) : null;
+      var lv = first ? legLive(first, way && way.firstId, way && way.boards[j.legs.indexOf(first)]) : null;
       var leave = way ? leaveText(j, way) : '', change = way ? changeText(j, way) : missText(j);
       // The first bus has its own live line; later ones are only mentioned when nothing is coming.
       var later = j.legs.filter(function (l) { return l.type === 'bus' && l !== first && legTracked(l) === false; })
@@ -1628,8 +1655,10 @@
       return t('detail.via', { stop: stop });
     }
 
+    // Starting or ending at a stop you named: that stop is already the first or last one on the list.
+    var last = j.legs.length - 1, fromStop = S.result.from.station && j.legs[0].type === 'bus', toStop = S.result.to.station && j.legs[last].type === 'bus';
     node(pointName(S.result.from), { cls: 'end', meta: viaNote(S.result.from, 'to') });
-    var lastNodeStop = null, riding = null;
+    var lastNodeStop = fromStop ? j.legs[0].board : null, riding = null;
     j.legs.forEach(function (leg, idx) {
       if (leg.type === 'walk' || leg.type === 'tuk') {
         // Time and distance from Google's real route; the turn-by-turn way is a link to Google Maps.
@@ -1648,7 +1677,7 @@
       var key = legKey(idx), ride = rideBus(leg, key);
       if (ride) riding = riding || ride.bus_id;
       else { var nx = nextBuses(leg, wantAt(idx)).moving; S.watch[key] = nx ? { id: nx.bus.bus_id, gap: nx.gap } : null; }
-      var ls = ride ? rideLive(leg, ride) : legLive(leg, wantAt(idx));
+      var ls = ride ? rideLive(leg, ride) : legLive(leg, wantAt(idx), way && way.boards[idx]);
       var bt = way && way.boards[idx], when = !bt ? '' : ride ? t('time.getOff', { time: clock(bt.off) })
         : bt.ready != null ? t('time.change', { time: clock(bt.at), wait: mins(bt.at - bt.ready) }) : t('time.bus', { time: clock(bt.at) });
       var n = leg.stopIds.length - 1, mids = leg.stopIds.slice(1, -1), listId = 'mid-' + key;
@@ -1686,13 +1715,13 @@
             if (S.me[key]) { S.me[key].on = false; S.me[key].no = true; }
             S.notOn[key] = S.ride[key]; delete S.ride[key]; renderPanel();
           }
-        }, t('ride.notOn')) : approachBlock(leg, idx, leg === firstBus, wantAt(idx)),
+        }, t('ride.notOn')) : way && way.boards[idx] && way.boards[idx].bus && way.boards[idx].bus.leaves != null ? null : approachBlock(leg, idx, leg === firstBus, wantAt(idx)),
         rows.length ? h('button', {
           class: 'text-btn', type: 'button', 'aria-expanded': String(midOpen), 'aria-controls': listId, onClick: toggler(listId, midList)
         }, icon('expand_more'), rideText) : h('div', { class: 'ride-text', text: rideText }),
         rows.length ? midList : null
       ]);
-      node(stopName(leg.alight), { color: leg.color, meta: bt && !ride ? t('time.about', { time: clock(bt.off) }) : null });
+      if (!(toStop && idx === last)) node(stopName(leg.alight), { color: leg.color, meta: bt && !ride ? t('time.about', { time: clock(bt.off) }) : null });
       lastNodeStop = leg.alight;
     });
     node(pointName(S.result.to), { cls: 'dest', meta: [way && way.complete ? t('time.about', { time: clock(way.arrive) }) : null, viaNote(S.result.to, 'from')].filter(Boolean).join(', ') || null });
