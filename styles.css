@@ -280,6 +280,8 @@ a:hover { text-decoration-color: var(--ink); }
 /* When to leave: the answer people came for, so it leads the option and the directions. */
 .opt-leave { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .opt-leave .ms { font-size: 18px; flex: none; }
+/* What an option is best at, as in LMT GO. */
+.opt-tags { font-size: 13px; font-weight: 700; color: var(--signal); margin-bottom: 2px; }
 .opt-change { font-size: 14px; color: var(--slate); }
 .opt-change.warn, .leave-warn { color: #9a4b00; }
 .leave-card { display: flex; gap: 10px; margin: 12px 16px 0; padding: 12px 14px; border-radius: 10px; background: var(--signal-soft); font-variant-numeric: tabular-nums; }

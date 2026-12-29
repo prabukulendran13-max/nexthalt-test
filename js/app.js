@@ -571,7 +571,8 @@
   // Plan with estimates, get Google's real route for every walk in the options, and plan again with
   // those, until no new walk turns up (3 rounds or 3 seconds at most).
   async function planMeasured(from, to) {
-    var extra = { accessWalk: {}, egressWalk: {} }, stop = Date.now() + 3000, r = MP.plan(net, from, to, extra);
+    // A stop picked by name means you're at it: no walk to any of its poles.
+    var extra = { accessWalk: atStop(from), egressWalk: atStop(to) }, stop = Date.now() + 3000, r = MP.plan(net, from, to, extra);
     for (var round = 0; round < 3 && Date.now() < stop; round++) {
       var changed = false, jobs = [];
       r.journeys.forEach(function (j) {
@@ -585,6 +586,11 @@
       r = MP.plan(net, from, to, extra);
     }
     return r;
+  }
+  function atStop(p) {
+    var st = p.station && stations[p.station], out = {};
+    (st ? st.codes : []).forEach(function (s) { if (MP.haversine(p, s) <= 300) out[s.id] = 0; });
+    return out;
   }
   // Hand one measured walk to the planner. True if it's news.
   function learnWalk(leg, w, extra) {
@@ -844,6 +850,7 @@
     var planned = await planMeasured(S.from, S.to);
     if (seq !== planSeq || !S.from || !S.to) return;
     S.result = planned;
+    addAlternatives(S.result);
     // The trip on screen keeps its own two ends: typing in a box clears S.from or S.to until a place is
     // picked, and the panel can be redrawn meanwhile (live refresh, a tapped option, a new language).
     S.result.from = S.from; S.result.to = S.to;
@@ -856,6 +863,110 @@
     refreshMap();
     pollLive();
     needTraffic();
+  }
+
+  /* ---------- other ways to go ----------
+   * The planner keeps the best option for each number of buses, by walking. Where several routes do
+   * the same job, that hides ones that may come sooner, so the list is filled to MIN_OPTIONS with
+   * other route combinations: as few changes, no tuk, and at most EXTRA_WALK more walking. One that
+   * gets you there clearly sooner is always added, even with one more change. */
+  var MIN_OPTIONS = 3, EXTRA_WALK = 500, CLEARLY_SOONER = 5;
+  function usesTuk(j) { return j.legs.some(function (l) { return l.type === 'tuk'; }); }
+  function sameRoutes(a, b) { return a.routes.join('>') === b.routes.join('>'); }
+  // The best way to go now, if the whole trip can be timed; else null.
+  function timed(j) {
+    if (j.direct) return { arrive: legMins(j.legs[0]), wait: 0 };
+    var w = waysFor(j)[0];
+    return w && w.complete ? w : null;
+  }
+  // A bus that hasn't set off can't reach your stop sooner than the run there from the first stop.
+  function fromStart(leg) { var R = legRange(leg); return busMins(R.route, R.dir, 0, R.boardAt); }
+  function spreadMins(leg) {
+    var R = legRange(leg), n = (live.buses || []).filter(function (b) { return b.dir && b.dir.route.id === R.route && b.dir.key === R.dir && b.off <= 150; }).length;
+    return busMins(R.route, R.dir, 0, R.g.stopAt[R.g.stopAt.length - 1]) / Math.max(1, n);
+  }
+  // How good an option is, for the order only (never shown): when you'd get there, in minutes from now,
+  // plus the minutes spent waiting at changes, as in timing.js. A bus that can't be
+  // timed yet is taken to come after half the usual gap: measured where three or more are running, else
+  // the time the route takes shared between the buses on it (few buses, long wait).
+  function rate(j) {
+    var w = timed(j);
+    if (w) return w.arrive + w.wait;
+    var at = 0, waited = 0, onBus = false;
+    stepsOf(j).forEach(function (s, n) {
+      if (s.type === 'move') { at += s.min; return; }
+      var next = s.buses.filter(function (b) { return b.eta >= at; })[0];
+      var wait = next ? next.eta - at : Math.max(fromStart(j.legs[n]) - at, (gapMins(j.legs[n]) || spreadMins(j.legs[n])) / 2);
+      if (onBus) waited += wait;
+      onBus = true;
+      at += wait + s.ride;
+    });
+    return at + waited;
+  }
+  function addAlternatives(r) {
+    var base = r.base = r.base || r.journeys, plain = base.filter(function (j) { return !j.direct && !usesTuk(j); });
+    r.journeys = base;
+    if (!plain.length) return;
+    var min = function (f) { return Math.min.apply(null, plain.map(f)); };
+    var changes = min(function (j) { return j.transfers; }), off = min(function (j) { return j.off; });
+    if (!r.pool) {
+      r.pool = [];
+      r.all.filter(function (j) { return !usesTuk(j) && j.transfers <= changes + 1 && j.off <= off + EXTRA_WALK; })
+        .sort(function (a, b) { return a.off + 0.12 * a.ride - b.off - 0.12 * b.ride; })
+        .forEach(function (j) {
+          var more = j.transfers > changes, room = r.pool.filter(function (x) { return (x.transfers > changes) === more; }).length < (more ? 3 : 6);
+          if (room && !base.concat(r.pool).some(function (x) { return sameRoutes(x, j); })) r.pool.push(j);
+        });
+    }
+    var rank = r.pool.map(function (j) { return { j: j, w: timed(j) }; });
+    if (!noBuses()) {
+      rank.forEach(function (x) { x.at = rate(x.j); });
+      rank.sort(function (a, b) { return a.at - b.at; });
+    }
+    var soonest = Math.min.apply(null, plain.map(function (j) { var w = timed(j); return w ? w.arrive : Infinity; })), room = MIN_OPTIONS - plain.length, more = [];
+    rank.forEach(function (x) {
+      if (more.length < room && x.j.transfers === changes) more.push(x.j);
+      else if (more.length < MIN_OPTIONS && x.w && x.w.arrive < soonest - CLEARLY_SOONER) { more.push(x.j); soonest = x.w.arrive; }
+    });
+    r.journeys = base.concat(more);
+    // Their walks were only estimated: get Google's.
+    Promise.all([].concat.apply([], more.map(function (j) {
+      return j.legs.filter(function (l) { return l.type === 'walk' && !GR.walkNow(l.from, l.to, 'walk'); }).map(function (l) { return GR.walk(l.from, l.to, 'walk'); });
+    }))).then(function (got) { if (got.some(Boolean) && S.result === r) updateLiveLines(); });
+  }
+  // Best first by rate(); least walking when no bus is tracked. Trips with a tuk last.
+  function orderOptions(r) {
+    var key = r.journeys.map(function (j) { return { tuk: usesTuk(j) ? 1 : 0, at: noBuses() ? 0 : Math.round(rate(j)), off: Math.round(journeyOff(j) / 10) }; });
+    S.order = r.journeys.map(function (_, i) { return i; }).sort(function (a, b) {
+      var A = key[a], B = key[b], ja = r.journeys[a], jb = r.journeys[b];
+      return A.tuk - B.tuk || A.at - B.at || A.off - B.off || ja.transfers - jb.transfers || ja.ride - jb.ride || a - b;
+    });
+    S.orderOf = r;
+  }
+  // Once buses and traffic are in for a new search, choose and order the options again, one time only:
+  // after that the list doesn't move under you.
+  function settle(r) {
+    if (r.settled || S.result !== r || S.view !== 'results' || noBuses()) return false;
+    r.settled = true;
+    addAlternatives(r); orderOptions(r);
+    S.sel = S.order.length ? S.order[0] : -1;
+    refreshMap({ keepView: true });
+    return true;
+  }
+  // What each option is best at, among those without a tuk: { index: [labels] }.
+  function tagsFor(r) {
+    var list = r.journeys.map(function (j, i) { return { i: i, j: j, w: timed(j) }; }).filter(function (x) { return !x.j.direct && !usesTuk(x.j); }), out = {};
+    if (list.length < 2) return out;
+    var best = function (rows, f, label) {
+      if (!rows.length) return;
+      var x = rows.reduce(function (a, b) { return f(b) < f(a) ? b : a; });
+      (out[x.i] = out[x.i] || []).push(t(label));
+    };
+    var ok = list.filter(function (x) { return x.w; });
+    best(ok, function (x) { return x.w.arrive; }, 'tag.soonest');
+    if (ok.length > 1 && ok.some(function (x) { return x.j.transfers; })) best(ok, function (x) { return x.w.wait; }, 'tag.wait');
+    best(list, function (x) { return journeyOff(x.j) + x.i / 100; }, 'tag.walk');
+    return out;
   }
 
   function currentJourney(preview) {
@@ -912,6 +1023,9 @@
     syncClearButtons();
     Promise.resolve(runPlan()).then(function () {
       var i = S.result ? S.result.journeys.map(function (j) { return j.id; }).indexOf(saved.id) : -1;
+      // It may have been one of the other ways to go: put it back in the list.
+      var was = i < 0 && S.result && saved.id && S.result.all.filter(function (j) { return j.id === saved.id; })[0];
+      if (was) { i = S.result.journeys.push(was) - 1; S.orderOf = null; }
       if (i < 0) return;
       S.sel = i;
       var back = function (o, into) { Object.keys(o || {}).forEach(function (leg) { into[i + ':' + leg] = o[leg]; }); };
@@ -1243,8 +1357,9 @@
   }
   // Traffic for the buses in the options on screen (the first four), or in the open trip.
   function needTraffic() {
-    if (!S.result || document.visibilityState !== 'visible') return;
-    var js = S.view === 'detail' ? [S.result.journeys[S.sel]] : S.view === 'results' && S.order ? S.order.slice(0, 4).map(function (i) { return S.result.journeys[i]; }) : [];
+    var r = S.result;
+    if (!r || document.visibilityState !== 'visible') return;
+    var js = S.view === 'detail' ? [S.result.journeys[S.sel]] : S.view === 'results' && S.order ? S.order.slice(0, 5).map(function (i) { return S.result.journeys[i]; }) : [];
     var asked = {}, jobs = [];
     js.forEach(function (j) {
       (j ? j.legs : []).forEach(function (l) {
@@ -1255,7 +1370,10 @@
       });
     });
     var had = js.some(function (j) { return j && trafficPending(j); });
-    Promise.all(jobs).then(function (got) { if (had || got.some(Boolean)) updateLiveLines(); });
+    Promise.all(jobs).then(function (got) {
+      if (settle(r)) { updateLiveLines(); needTraffic(); }   // the new options may use other routes
+      else if (had || got.some(Boolean)) updateLiveLines();
+    });
   }
 
   // How far apart a route's buses are running now, in minutes: the average gap between the tracked
@@ -1278,7 +1396,8 @@
   function changeText(j, w) {
     if (!j.transfers) return '';
     if (!w.complete) {
-      var next = j.legs[w.stop], gap = gapMins(next);
+      var next = j.legs[w.stop], gap = gapMins(next), soonest = w.why === 'far' ? 0 : fromStart(next);
+      if (soonest > w.reach + 2) return t('leave.notBefore', { route: next.routeId, time: clock(soonest) });
       return t(gap ? 'leave.openGap' : 'leave.open', { route: next.routeId, gap: gap && mins(gap) });
     }
     if (w.tight) return t('leave.tight', { stop: stopName(j.legs[w.tightAt].board), wait: mins(w.waits[w.tightAt]) });
@@ -1412,22 +1531,13 @@
 
   function renderResults() {
     var r = S.result;
-    // Least distance outside the Metro (to 10 m), then fewer changes, then a shorter ride. Set once
-    // per search, so the list doesn't reshuffle under you while live distances refresh.
-    if (S.orderOf !== r) {
-      var offOf = function (i) { return Math.round(journeyOff(r.journeys[i]) / 10); };
-      S.order = r.journeys.map(function (_, i) { return i; }).sort(function (a, b) {
-        var ja = r.journeys[a], jb = r.journeys[b];
-        return offOf(a) - offOf(b) || ja.transfers - jb.transfers || ja.ride - jb.ride || a - b;
-      });
-      S.orderOf = r;
-      S.sel = S.order.length ? S.order[0] : -1;
-    }
+    if (S.orderOf !== r) { orderOptions(r); S.sel = S.order.length ? S.order[0] : -1; }
+    var tags = tagsFor(r);
     var metroHelps = r.journeys.some(function (x) { return !x.direct; });
     append(body, h('div', { class: 'list-head' },
       h('div', { class: 'lh-text' },
         h('div', { class: 'lh-title', text: t('results.title', { from: pointName(r.from), to: pointName(r.to) }) }),
-        S.order.length ? h('div', { class: 'lh-sub', text: t(metroHelps ? 'results.sorted' : 'results.noHelp') }) : null),
+        S.order.length ? h('div', { class: 'lh-sub', text: t(!metroHelps ? 'results.noHelp' : noBuses() ? 'results.sorted' : 'results.best') }) : null),
       saveButton(r.journeys[S.order[0]])));
     if (metroHelps) append(body, liveNote());
     if (!S.order.length) append(body, h('div', { class: 'empty' }, icon('directions_bus'), h('p', { text: t('results.noHelp') })));
@@ -1442,7 +1552,7 @@
       var laterText = later.length ? t('results.untracked', { routes: later.join(', ') }) : '';
       var card = h('button', {
         class: 'opt', type: 'button', 'aria-current': String(i === S.sel),
-        'aria-label': t('results.option', { n: pos + 1 }) + ': ' + factsText(j) + '. ' + stripLabel(j) +
+        'aria-label': t('results.option', { n: pos + 1 }) + ': ' + (tags[i] ? tags[i].join(', ') + '. ' : '') + factsText(j) + '. ' + stripLabel(j) +
           (first ? '. ' + t('results.boardAt', { stop: stopName(first.board) }) : '') + (leave ? '. ' + leave : '') + (change ? '. ' + change : '') + (lv ? '. ' + lv.text : '') + (laterText ? '. ' + laterText : ''),
         onClick: function () {
           track('option-opened', { rank: pos + 1, buses: j.direct ? 0 : j.transfers + 1, direct: !!j.direct });
@@ -1451,6 +1561,7 @@
         onMouseenter: function () { if (!mobileMQ.matches && G.ok) refreshMap({ preview: i, keepView: true }); },
         onFocus: function () { if (!mobileMQ.matches && G.ok) refreshMap({ preview: i, keepView: true }); }
       },
+        tags[i] ? h('div', { class: 'opt-tags', text: tags[i].join(' · ') }) : null,
         facts(j),
         routeStrip(j),
         leave ? h('div', { class: 'opt-leave' }, icon('schedule'), h('span', { text: leave })) : null,

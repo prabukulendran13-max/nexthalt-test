@@ -283,10 +283,10 @@
     var opts = net.opts;
     var direct = estimateWalk(origin, dest);
     var directJ = journeyOf([endLeg(net, endpoint(origin, 'origin'), endpoint(dest, 'destination'), direct, true)], direct, 0);
-    var metro = prune(search(net, origin, dest, extra).map(function (l) { return toJourney(net, l, origin, dest); })
-      .filter(function (j) { return j.off <= direct - MIN_SAVING_M; }))
-      .sort(byOff).slice(0, opts.maxResults);
-    return { journeys: (directJ.legs[0].type === 'walk' ? metro.concat([directJ]) : metro).sort(byOff), direct: direct };
+    var all = search(net, origin, dest, extra).map(function (l) { return toJourney(net, l, origin, dest); })
+      .filter(function (j) { return j.off <= direct - MIN_SAVING_M; });
+    var metro = prune(all).sort(byOff).slice(0, opts.maxResults);
+    return { journeys: (directJ.legs[0].type === 'walk' ? metro.concat([directJ]) : metro).sort(byOff), direct: direct, all: all };
   }
 
   var api = {
