@@ -207,6 +207,16 @@
     return { type: m > net.opts.maxWalk ? 'tuk' : 'walk', from: from, to: to, m: m, estimated: estimated };
   }
 
+  function busLeg(p, from, to, m) {
+    return {
+      type: 'bus', routeId: p.route.id, routeName: p.route.name, color: p.route.color,
+      headsign: p.headsign, loop: false, patternKey: p.key,
+      board: p.stops[from], alight: p.stops[to],
+      stopIds: p.stops.slice(from, to + 1),
+      polylines: p.legPoly.slice(from, to), m: m
+    };
+  }
+
   function toJourney(net, last, origin, dest) {
     var chain = [];
     for (var l = last; l; l = l.prev) chain.unshift(l.info);
@@ -215,14 +225,7 @@
       if (info.kind === 'access') {
         if (info.m >= 5) legs.push(endLeg(net, endpoint(origin, 'origin'), stopPoint(net, info.stop), info.m, info.estimated));
       } else if (info.kind === 'ride') {
-        var p = info.pattern;
-        legs.push({
-          type: 'bus', routeId: p.route.id, routeName: p.route.name, color: p.route.color,
-          headsign: p.headsign, loop: false, patternKey: p.key,
-          board: p.stops[info.from], alight: p.stops[info.to],
-          stopIds: p.stops.slice(info.from, info.to + 1),
-          polylines: p.legPoly.slice(info.from, info.to), m: info.m
-        });
+        legs.push(busLeg(info.pattern, info.from, info.to, info.m));
       } else if (info.kind === 'transfer') {
         // Poles under 5 m apart (two codes for one pole) need no walk.
         if (info.from !== info.to && info.m >= 5) {
@@ -289,8 +292,65 @@
     return { journeys: (directJ.legs[0].type === 'walk' ? metro.concat([directJ]) : metro).sort(byOff), direct: direct, all: all };
   }
 
+  /* ---------- the same buses, changing somewhere else ----------
+   * The search picks each change by walking. Routes often share a road for many stops, and where you
+   * change decides which bus you catch, so choose.js tries the others against the times. */
+
+  function ridesOf(net, j) {
+    return j.legs.filter(function (l) { return l.type === 'bus'; }).map(function (l) {
+      var p = net.byKey[l.patternKey], from = p.stops.indexOf(l.board);
+      return { p: p, from: from, to: p.stops.indexOf(l.alight, from + 1) };
+    });
+  }
+  // The places to change between bus k and bus k + 1: [{ off, on, m }] as stop numbers on each route.
+  // The least walk, the first and last chance, and a few between, all within CHANGE_EXTRA of the least walk.
+  var CHANGE_EXTRA = 350, CHANGE_TRIES = 7;
+  function changesOf(net, j, k) {
+    var r = ridesOf(net, j), a = r[k], b = r[k + 1], all = [], i;
+    for (i = a.from + 1; i < a.p.stops.length; i++) {
+      net.near[a.p.stops[i]].forEach(function (n) {
+        for (var on = b.p.stops.indexOf(n.id); on !== -1 && on < b.to; on = b.p.stops.indexOf(n.id, on + 1)) all.push({ off: i, on: on, m: n.m });
+      });
+    }
+    if (!all.length) return [];
+    var least = Math.min.apply(null, all.map(function (c) { return c.m; })), byOffStop = {};
+    all.forEach(function (c) {
+      if (c.m <= least + CHANGE_EXTRA && (!byOffStop[c.off] || c.m < byOffStop[c.off].m)) byOffStop[c.off] = c;
+    });
+    var list = Object.keys(byOffStop).map(Number).sort(function (p, q) { return p - q; }).map(function (o) { return byOffStop[o]; });
+    // Those with hardly any more walking, and separately those with a short walk between two stops.
+    function spread(l) {
+      if (l.length <= CHANGE_TRIES) return l;
+      for (var out = [], n = 0; n < CHANGE_TRIES; n++) out.push(l[Math.round(n * (l.length - 1) / (CHANGE_TRIES - 1))]);
+      return out;
+    }
+    return spread(list.filter(function (c) { return c.m <= least + 60; })).concat(spread(list.filter(function (c) { return c.m > least + 60; })));
+  }
+  function changeAt(net, j, k, c) {
+    var rides = ridesOf(net, j), legs = [], off = 0, ride = 0, first = j.legs[0], last = j.legs[j.legs.length - 1];
+    var walks = rides.map(function (r, n) {
+      if (n === k) return c.m;
+      var nx = rides[n + 1];
+      return nx ? (net.near[r.p.stops[r.to]].filter(function (x) { return x.id === nx.p.stops[nx.from]; })[0] || { m: 0 }).m : 0;
+    });
+    rides[k].to = c.off; rides[k + 1].from = c.on;
+    if (first.type !== 'bus') { legs.push(first); off += first.m; }
+    rides.forEach(function (r, n) {
+      var m = r.p.cum[r.to] - r.p.cum[r.from];
+      legs.push(busLeg(r.p, r.from, r.to, m)); ride += m;
+      if (n < rides.length - 1 && walks[n] >= 5) {
+        legs.push({ type: 'walk', from: stopPoint(net, r.p.stops[r.to]), to: stopPoint(net, rides[n + 1].p.stops[rides[n + 1].from]), m: walks[n], estimated: true, transfer: true });
+        off += walks[n];
+      }
+    });
+    if (last.type !== 'bus') { legs.push(last); off += last.m; }
+    return journeyOf(legs, off, ride);
+  }
+
   var api = {
     DEFAULTS: DEFAULTS,
+    changesOf: changesOf,
+    changeAt: changeAt,
     WALK_FACTOR: WALK_FACTOR,
     buildNetwork: buildNetwork,
     plan: plan,

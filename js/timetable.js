@@ -12,6 +12,7 @@
   var SETS_OFF = 2.5 * MIN;      // after the timetable, typically
   var TURN = 4 * MIN;            // at least this long at the end of the line before going back
   var STALE = 30 * MIN;          // a trip this overdue, whose bus isn't at its start, is taken as not running
+  var VERY_LATE = 90 * MIN;
   var AHEAD = 3 * 60 * MIN;
   var got = {};                  // routeId -> { at, day, dirs: { fwd: [{ t, plate }], rev: [...] } }
 
@@ -64,10 +65,12 @@
     var g = got[routeId], seen = {};
     if (!g || !g.dirs || g.day !== dayStart(now)) return null;
     return g.dirs[dir].map(function (trip) {
-      if (trip.t < now - STALE || trip.t > now + AHEAD) return null;
-      var b = buses.filter(function (x) { return x.registration_number === trip.plate; })[0], leaves = trip.t + SETS_OFF;
+      var b = buses.filter(function (x) { return x.registration_number === trip.plate; })[0];
+      var ready = b && b.dir && b.atStart && b.dir.route.id === routeId && b.dir.key === dir;   // standing at its start: late, but it will go
+      if (trip.t < now - (ready ? VERY_LATE : STALE) || trip.t > now + AHEAD) return null;
+      var leaves = trip.t + SETS_OFF;
       if (b && b.dir && b.dir.route.id === routeId && !seen[trip.plate]) {
-        if (b.dir.key === dir && b.along >= 60) { if (trip.t <= now + 5 * MIN) return null; }        // already on this trip
+        if (b.dir.key === dir && !b.atStart) { if (trip.t <= now + 5 * MIN) return null; }        // already on this trip
         else if (b.dir.key === dir) leaves = Math.max(leaves, now + MIN);                            // waiting to start it
         else leaves = Math.max(leaves, now + toEnd(b) * MIN + TURN);                                 // still coming the other way
       } else if (trip.t < now - 5 * MIN) return null;                                                 // overdue and not to be seen

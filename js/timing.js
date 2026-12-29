@@ -17,6 +17,9 @@
     boardWithin: 150  // how far ahead a bus can be timed at your stop
   };
 
+  // A bus's own time on the road if it has one (b.ride), else the step's.
+  function ride(s, b) { return b.ride != null ? b.ride : s.ride; }
+
   function follow(steps, from, t, o) {
     var r = { waits: [], boards: [], wait: 0, complete: true, tight: false };
     for (var n = from; n < steps.length; n++) {
@@ -31,8 +34,8 @@
       var w = next.eta - t;
       r.waits[n] = w; r.wait += w;
       if (w < o.tight) { r.tight = true; r.tightAt = r.tightAt == null ? n : r.tightAt; }
-      r.boards[n] = { id: next.id, at: next.eta, off: next.eta + s.ride, ready: t, bus: next };
-      t = next.eta + s.ride;
+      r.boards[n] = { id: next.id, at: next.eta, off: next.eta + ride(s, next), ready: t, bus: next };
+      t = next.eta + ride(s, next);
     }
     r.arrive = t;
     return r;
@@ -47,8 +50,8 @@
     first.buses.forEach(function (b) {
       var spare = b.eta - access;
       if (spare < 0 || b.eta > o.boardWithin) return;
-      var r = follow(steps, i + 1, b.eta + first.ride, o);
-      r.boards[i] = { id: b.id, at: b.eta, off: b.eta + first.ride, bus: b };
+      var r = follow(steps, i + 1, b.eta + ride(first, b), o);
+      r.boards[i] = { id: b.id, at: b.eta, off: b.eta + ride(first, b), bus: b };
       r.firstId = b.id;
       r.leave = Math.max(0, spare - o.buffer);
       r.rush = spare < o.buffer;

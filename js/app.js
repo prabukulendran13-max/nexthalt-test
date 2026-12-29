@@ -868,14 +868,9 @@
     needTraffic();
   }
 
-  /* ---------- other ways to go ----------
-   * The planner keeps the best option for each number of buses, by walking. Where several routes do
-   * the same job, that hides ones that may come sooner, so the list is filled to MIN_OPTIONS with
-   * other route combinations: as few changes, no tuk, and at most EXTRA_WALK more walking. One that
-   * gets you there clearly sooner is always added, even with one more change. */
-  var MIN_OPTIONS = 3, EXTRA_WALK = 500, CLEARLY_SOONER = 5;
-  function usesTuk(j) { return j.legs.some(function (l) { return l.type === 'tuk'; }); }
-  function sameRoutes(a, b) { return a.routes.join('>') === b.routes.join('>'); }
+  /* ---------- other ways to go: chosen and ordered in choose.js ---------- */
+  var usesTuk = window.Choose.usesTuk;
+  function how() { return { timed: timed, rate: rate, over: overBy, blind: noBuses() }; }
   // The best way to go now, if the whole trip can be timed; else null.
   function timed(j) {
     if (j.direct) return { arrive: legMins(j.legs[0]), wait: 0 };
@@ -908,45 +903,13 @@
     return at + waited;
   }
   function addAlternatives(r) {
-    var base = r.base = r.base || r.journeys, plain = base.filter(function (j) { return !j.direct && !usesTuk(j); });
-    r.journeys = base;
-    if (!plain.length) return;
-    var min = function (f) { return Math.min.apply(null, plain.map(f)); };
-    var changes = min(function (j) { return j.transfers; }), off = min(function (j) { return j.off; });
-    if (!r.pool) {
-      r.pool = [];
-      r.all.filter(function (j) { return !usesTuk(j) && j.transfers <= changes + 1 && j.off <= off + EXTRA_WALK; })
-        .sort(function (a, b) { return a.off + 0.12 * a.ride - b.off - 0.12 * b.ride; })
-        .forEach(function (j) {
-          var more = j.transfers > changes, room = r.pool.filter(function (x) { return (x.transfers > changes) === more; }).length < (more ? 3 : 6);
-          if (room && !base.concat(r.pool).some(function (x) { return sameRoutes(x, j); })) r.pool.push(j);
-        });
-    }
-    var rank = r.pool.map(function (j) { return { j: j, w: timed(j) }; });
-    if (!noBuses()) {
-      rank.forEach(function (x) { x.at = rate(x.j); });
-      rank.sort(function (a, b) { return a.at - b.at; });
-    }
-    var soonest = Math.min.apply(null, plain.map(function (j) { var w = timed(j); return w ? w.arrive : Infinity; })), room = MIN_OPTIONS - plain.filter(function (j) { return !overBy(j); }).length, more = [];
-    rank.forEach(function (x) {
-      if (more.length < room && x.j.transfers === changes && !overBy(x.j)) more.push(x.j);
-      else if (more.length < MIN_OPTIONS && x.w && x.w.arrive < soonest - CLEARLY_SOONER) { more.push(x.j); soonest = x.w.arrive; }
-    });
-    r.journeys = base.concat(more);
+    var more = window.Choose.options(net, r, how());
     // Their walks were only estimated: get Google's.
     Promise.all([].concat.apply([], more.map(function (j) {
       return j.legs.filter(function (l) { return l.type === 'walk' && !GR.walkNow(l.from, l.to, 'walk'); }).map(function (l) { return GR.walk(l.from, l.to, 'walk'); });
     }))).then(function (got) { if (got.some(Boolean) && S.result === r) updateLiveLines(); });
   }
-  // Best first by rate(); least walking when no bus is tracked. Trips with a tuk last.
-  function orderOptions(r) {
-    var key = r.journeys.map(function (j) { return { tuk: usesTuk(j) ? 1 : 0, at: noBuses() ? 0 : Math.round(rate(j)), off: Math.round(journeyOff(j) / 10) }; });
-    S.order = r.journeys.map(function (_, i) { return i; }).sort(function (a, b) {
-      var A = key[a], B = key[b], ja = r.journeys[a], jb = r.journeys[b];
-      return A.tuk - B.tuk || A.at - B.at || A.off - B.off || ja.transfers - jb.transfers || ja.ride - jb.ride || a - b;
-    });
-    S.orderOf = r;
-  }
+  function orderOptions(r) { S.order = window.Choose.order(r, how(), journeyOff); S.orderOf = r; }
   // Once buses and traffic are in for a new search, choose and order the options again, one time only:
   // after that the list doesn't move under you.
   function settle(r) {
@@ -959,7 +922,7 @@
   }
   // What each option is best at, among those without a tuk: { index: [labels] }.
   function tagsFor(r) {
-    var list = r.journeys.map(function (j, i) { return { i: i, j: j, w: timed(j) }; }).filter(function (x) { return !x.j.direct && !usesTuk(x.j); }), out = {};
+    var list = r.journeys.map(function (j, i) { return { i: i, j: j, w: timed(j) }; }).filter(function (x) { return !x.j.direct && !usesTuk(x.j) && !overBy(x.j); }), out = {};
     if (list.length < 2) return out;
     var best = function (rows, f, label) {
       if (!rows.length) return;
@@ -1301,8 +1264,14 @@
 
   // One bus leg's live line (null when no bus is tracked anywhere). cls 'ok' = from a tracked bus,
   // 'none' = none of them is coming.
-  function legLive(leg, want, board) {
+  // reach = when you'd be at this stop, if none of the buses coming to it can be caught.
+  function legLive(leg, want, board, reach) {
     if (noBuses()) return null;
+    if (reach != null) {
+      var gone = nextBuses(leg).moving, R = legRange(leg);
+      return { cls: 'none', text: gone ? t('live.before', { route: leg.routeId, time: clock(busMins(R.route, R.dir, Math.max(0, gone.bus.along), R.boardAt)), you: clock(reach) })
+        : t(stepsOf({ legs: [leg] })[0].over ? 'leave.over' : 'live.noneComing', { route: leg.routeId }) };
+    }
     // Your bus hasn't set off: say when it's due to.
     if (board && board.bus && board.bus.leaves != null) {
       var from = stopName(net.routes[leg.routeId].dirs[leg.patternKey.split(':')[1]].stops[0]);
@@ -1355,7 +1324,7 @@
       var R = legRange(leg), first = R.board === 0, notLeft = false;
       // At the first stop of a route, or waiting there: when it sets off isn't published.
       var buses = nextBuses(leg).list.filter(function (x) {
-        var idle = x.waiting || (first && x.bus.along < 60);
+        var idle = x.waiting || (first && x.bus.atStart);
         if (idle) notLeft = true;
         return !idle && !x.stopped;
       }).map(function (x) { return { id: x.bus.bus_id, eta: busMins(R.route, R.dir, Math.max(0, x.bus.along), R.boardAt) }; });
@@ -1579,7 +1548,7 @@
     if (metroHelps) append(body, liveNote());
     // Every way without a tuk has had its last bus: say so once, at the top.
     var plain = r.journeys.filter(function (j) { return !j.direct && !usesTuk(j); });
-    if (plain.length && plain.every(overBy)) {
+    if (plain.length && !plain.some(function (j) { return !overBy(j); })) {
       append(body, h('div', { class: 'live-note' }, icon('schedule'),
         t(r.journeys.some(function (j) { return usesTuk(j) && !overBy(j) && timed(j); }) ? 'results.overTuk' : 'results.over')));
     }
@@ -1652,7 +1621,7 @@
       h('div', { class: 'dh-actions' }, saveButton(j)),
       routeStrip(j)));
     append(body, meCard(j));
-    var firstBus = firstBusLeg(j), timed = detailTimes(j), way = timed.way;
+    var firstBus = firstBusLeg(j), timed = detailTimes(j), way = timed.way, over = timed.riding ? '' : overBy(j);
     if (firstBus) append(body, liveNote());
     if (!timed.riding) append(body, leaveCard(j));
 
@@ -1695,7 +1664,10 @@
       var key = legKey(idx), ride = rideBus(leg, key);
       if (ride) riding = riding || ride.bus_id;
       else { var nx = nextBuses(leg, wantAt(idx)).moving; S.watch[key] = nx ? { id: nx.bus.bus_id, gap: nx.gap } : null; }
-      var ls = ride ? rideLive(leg, ride) : legLive(leg, wantAt(idx), way && way.boards[idx]);
+      // The bus this trip gets stuck at, if any: buses after it aren't "next", so nothing live is said of them.
+      var stopAt = way ? (way.complete ? null : way.stop) : over ? j.legs.indexOf(firstBus) : null, stuck = way && stopAt === idx ? way.reach : null;
+      var ls = ride ? rideLive(leg, ride) : stopAt != null && idx > stopAt ? { cls: 'none', text: t('live.after') }
+        : !way && stopAt === idx ? { cls: 'none', text: t('leave.over', { route: over }) } : legLive(leg, wantAt(idx), way && way.boards[idx], stuck);
       var bt = way && way.boards[idx], when = !bt ? '' : ride ? t('time.getOff', { time: clock(bt.off) })
         : bt.ready != null ? t('time.change', { time: clock(bt.at), wait: mins(bt.at - bt.ready) }) : t('time.bus', { time: clock(bt.at) });
       var n = leg.stopIds.length - 1, mids = leg.stopIds.slice(1, -1), listId = 'mid-' + key;
@@ -1733,7 +1705,7 @@
             if (S.me[key]) { S.me[key].on = false; S.me[key].no = true; }
             S.notOn[key] = S.ride[key]; delete S.ride[key]; renderPanel();
           }
-        }, t('ride.notOn')) : way && way.boards[idx] && way.boards[idx].bus && way.boards[idx].bus.leaves != null ? null : approachBlock(leg, idx, leg === firstBus, wantAt(idx)),
+        }, t('ride.notOn')) : (way && way.boards[idx] && way.boards[idx].bus && way.boards[idx].bus.leaves != null) || (stopAt != null && idx >= stopAt) ? null : approachBlock(leg, idx, leg === firstBus, wantAt(idx)),
         rows.length ? h('button', {
           class: 'text-btn', type: 'button', 'aria-expanded': String(midOpen), 'aria-controls': listId, onClick: toggler(listId, midList)
         }, icon('expand_more'), rideText) : h('div', { class: 'ride-text', text: rideText }),
@@ -2090,9 +2062,13 @@
     return r;
   }
 
+  // Waiting to set off: buses stand up to 276 m from their first stop, inside the terminals (measured on
+  // 29 Dec 2026 at every terminal in use), so one that near its first stop hasn't gone yet.
+  var START_M = 350;
   function placeOnRoute(b, now) {
     var d = dirByLmt[b.direction_id];
     if (!d) return;
+    b.atStart = MP.haversine(b, net.stops[d.route.dirs[d.key].stops[0]]) <= START_M;
     var g = dirGeom(d.route.id, d.key);
     var h = (live.hist[b.bus_id] || []).filter(function (x) { return x.dir === b.direction_id && now - x.t < 6 * 60 * 1000; });
     var prev = h[h.length - 1];
@@ -2127,9 +2103,9 @@
   }
   function busState(b) {
     var still = b.stillFor >= STOPPED_MS;
-    if (!b.dir || b.off > 150) return still ? 'depot' : 'off';
+    if (!b.dir || (b.off > 150 && !b.atStart)) return still ? 'depot' : 'off';
     var g = dirGeom(b.dir.route.id, b.dir.key);
-    if (b.along < 60) return 'start';
+    if (b.atStart) return 'start';
     if (g.stopAt[g.stopAt.length - 1] - b.along < 60) return 'end';
     return still ? 'stopped' : 'moving';
   }
@@ -2161,7 +2137,7 @@
       if (!b.dir || b.dir.route.id !== routeId || b.dir.key !== dir || b.off > 150 || b.wrongWay) return;
       var gap = target - b.along;
       if (gap < -30) return;                                    // already past this stop
-      var waiting = b.along < 60 && stopIdx > 0;
+      var waiting = b.atStart && stopIdx > 0;
       out.push({
         bus: b, gap: Math.max(0, gap), waiting: waiting, stopped: !waiting && b.state === 'stopped',
         stops: g.stopAt.filter(function (a, n) { return n <= stopIdx && a > b.along + 15; }).length
