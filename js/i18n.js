@@ -14,6 +14,10 @@
   var D = {};
 
   D.en = {
+    "warn.unseenDue": "Due {time}. Not seen on the road yet, so give it a few more minutes.",
+    "trip.noneBack": "No bus back today.",
+    "moved.lastOne": "The {time} {route} was the last one today.",
+    "moved.wasLast": "The {time} {route} has gone. It was the last one today.",
     "toast.showFailed": "Couldn't show that one. Try another.",
     "warn.overdue": "Due {time}. We can't see it without live buses, so give it a few more minutes.",
     "trip.noBack": "The last way back leaves at {time}, before you get there.",
@@ -77,7 +81,7 @@
     "warn.lostDay": "Miss it and no other bus gets you there that day.",
     "warn.ifnotLostDay": "If it doesn't, no other bus gets you there that day.",
     "dead.tukDay": "No buses for this trip that day without a tuk.",
-    "moved.off": "The {time} {route} isn't running after all. This is the next one.",
+    "moved.off": "The {time} {route} doesn't seem to be running. This is the next one.",
     "moved.past": "It's past {time}, when the {route} was due. This is the next one.",
     "stop.noteUsual": "Usual times: Lanka Metro's own for this day aren't in yet.",
     "own.home": "Home",
@@ -415,6 +419,10 @@
   };
 
   D.si = {
+    "warn.unseenDue": "{time} ට පැමිණිය යුතුය. තවම පාරේ දැක නැත, තව මිනිත්තු කිහිපයක් රැඳී සිටින්න.",
+    "trip.noneBack": "අද ආපසු ඒමට බසයක් නැත.",
+    "moved.lastOne": "{time} {route} බසය අද අවසන් එකයි.",
+    "moved.wasLast": "{time} {route} බසය ගොස් ඇත. එය අද අවසන් එකයි.",
     "toast.showFailed": "එය පෙන්විය නොහැකි විය. වෙනත් එකක් උත්සාහ කරන්න.",
     "warn.overdue": "{time} ට පැමිණිය යුතුය. සජීවී බස් නොමැතිව අපට එය නොපෙනේ, තව මිනිත්තු කිහිපයක් රැඳී සිටින්න.",
     "trip.noBack": "ආපසු එන අවසන් ක්‍රමය {time} ට පිටත් වේ, ඔබ ළඟා වීමට පෙර.",
@@ -478,7 +486,7 @@
     "warn.lostDay": "එය මග හැරුණොත් එදින ළඟා වීමට වෙනත් ක්‍රමයක් නැත.",
     "warn.ifnotLostDay": "එය නොආවොත් එදින ළඟා වීමට වෙනත් ක්‍රමයක් නැත.",
     "dead.tukDay": "ත්‍රීරෝදයක් නොමැතිව එදින මෙම ගමනට බස් නැත.",
-    "moved.off": "{time} {route} බසය ධාවනය නොවේ. මේ ඊළඟ එකයි.",
+    "moved.off": "{time} {route} බසය ධාවනය නොවන බව පෙනේ. මේ ඊළඟ එකයි.",
     "moved.past": "{route} බසය නියමිතව තිබූ {time} පසු වී ඇත. මේ ඊළඟ එකයි.",
     "stop.noteUsual": "සුපුරුදු වේලාවන්: මෙම දිනයට ලංකා මෙට්‍රෝ වේලාවන් තවම ලැබී නැත.",
     "own.home": "නිවස",
@@ -825,6 +833,10 @@
   };
 
   D.ta = {
+    "warn.unseenDue": "{time}க்கு வர வேண்டியது. இன்னும் சாலையில் காணப்படவில்லை; இன்னும் சில நிமிடங்கள் காத்திருங்கள்.",
+    "trip.noneBack": "இன்று திரும்ப பேருந்து இல்லை.",
+    "moved.lastOne": "{time} {route} இன்றைய கடைசிப் பேருந்து.",
+    "moved.wasLast": "{time} {route} சென்றுவிட்டது. அதுவே இன்றைய கடைசி.",
     "toast.showFailed": "அதைக் காட்ட முடியவில்லை. வேறொன்றை முயலுங்கள்.",
     "warn.overdue": "{time}க்கு வர வேண்டியது. நேரலை இல்லாமல் அது எங்களுக்குத் தெரியாது; இன்னும் சில நிமிடங்கள் காத்திருங்கள்.",
     "trip.noBack": "திரும்பும் கடைசி வழி {time}க்குப் புறப்படுகிறது, நீங்கள் சேரும் முன்.",
@@ -888,7 +900,7 @@
     "warn.lostDay": "தவறவிட்டால் அன்று சேர வேறு வழி இல்லை.",
     "warn.ifnotLostDay": "அது வராவிட்டால் அன்று சேர வேறு வழி இல்லை.",
     "dead.tukDay": "ஆட்டோ இல்லாமல் அன்று இந்தப் பயணத்திற்குப் பேருந்துகள் இல்லை.",
-    "moved.off": "{time} {route} பேருந்து இயங்கவில்லை. இது அடுத்தது.",
+    "moved.off": "{time} {route} இயங்குவதாகத் தெரியவில்லை. இது அடுத்தது.",
     "moved.past": "{route} வரவேண்டிய {time} கடந்துவிட்டது. இது அடுத்தது.",
     "stop.noteUsual": "வழக்கமான நேரங்கள்: இந்த நாளுக்கான லங்கா மெட்ரோ நேரங்கள் இன்னும் வரவில்லை.",
     "own.home": "வீடு",

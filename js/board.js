@@ -61,6 +61,11 @@
         out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: stuck(b.stuck), why: stuck(b.stuck) ? 'stuck' : null, stuck: b.stuck || 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
       });
 
+      // A bus's first trip of the day.
+      var born = {};
+      Object.keys(x.starts).forEach(function (k) { (x.starts[k] || []).forEach(function (s) { if (s.plate && !(born[s.plate] <= s.t)) born[s.plate] = s.t; }); });
+      function fresh(s) { return !!s.plate && born[s.plate] === s.t; }
+
       // Yet to leave. With no live buses, those that should be out already as well.
       Object.keys(net.lines).forEach(function (key) {
         var L = net.lines[key], c = {}, all = x.starts[key] || [], end = all[all.length - 1];
@@ -78,9 +83,13 @@
           out.push(Object.assign({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', t: m.map(function (r, i) { return i || (s.t - x.day) / MIN < now ? leaves + r : (s.t - x.day) / MIN; }) }, doubt(s, N.miss.never)));
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
-        P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {
-          var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), m = profile(key, leaves);
-          out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r, i) { return i || s.due <= 0 || leaves > now + s.due + N.leaves + 0.1 ? leaves + r : now + s.due; }) }, doubt(s.start, 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));
+        P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60, fresh: fresh }).forEach(function (s) {
+          var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), unseen = s.how === 'nobody' && s.due < 0 && fresh(s.start), from = 0;
+          if (unseen) leaves = now + s.due + N.leaves;
+          var m = profile(key, leaves);
+          if (unseen && leaves + m[m.length - 1] < now) return;
+          while (unseen && leaves + m[from] < now) from++;
+          out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: from, unseen: unseen, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r, i) { return i || s.due <= 0 || leaves > now + s.due + N.leaves + 0.1 ? leaves + r : now + s.due; }) }, doubt(s.start, fresh(s.start) && s.how === 'nobody' && s.due > -3 ? Math.min(0.1, 1 - s.chance) : 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));      // (not seen yet is normal for a bus coming from the depot)
         });
       });
       out.pace = pace; out.now = now; out.blind = !x.live; out.at = from;

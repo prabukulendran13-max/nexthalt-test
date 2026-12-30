@@ -201,10 +201,12 @@
       var used = {}, named = {}, out = [], waiting = (q.waiting || []).slice(), coming = q.coming || {}, R = N.range.notLeftUsual;
       q.starts.forEach(function (s) { if (s.t > q.now - 20 * MIN) named[s.plate] = Math.min(named[s.plate] || Infinity, s.t); });
       q.starts.forEach(function (s) {
-        // Its own bus is standing there, or on its way back to it with nothing else to run: late, but it will go (30 Dec 2026: both that were, 32 and
-        // 57 minutes late).
-        var due = (s.t - q.now) / MIN, back = coming[s.plate] != null && !used[s.plate] && !q.starts.some(function (u) { return u.plate === s.plate && u.t > s.t; });
-        var there = due >= -90 && (waiting.indexOf(s.plate) >= 0 || back);
+        // Its own bus is standing there, or, for the day's last departure, on its way back to it: late, but it will go (30 Dec 2026: the last CM05 left
+        // Ekala 57 minutes late).
+        // Its bus's first trip of the day: it comes from the depot, and may only come up in the feed on its way. Board.js times it by the timetable.
+        var fresh = !!(q.fresh && q.fresh(s));
+        var due = (s.t - q.now) / MIN, back = coming[s.plate] != null && !used[s.plate] && s === q.starts[q.starts.length - 1];          // the day's last only: any other may have been run by another bus
+        var there = due >= -90 && (waiting.indexOf(s.plate) >= 0 || back || fresh);
         if ((q.taken || []).indexOf(s) >= 0 || (due < -20 && !there) || due > (q.within || 180)) return;
         var here = waiting.indexOf(s.plate) >= 0 && !used[s.plate], on = coming[s.plate] != null && !used[s.plate], bus = null, how, chance, leaves = Math.max(due + N.leaves, 0.5);
         // the queue: buses standing here whose own start is later
@@ -213,7 +215,7 @@
         if (here) { bus = s.plate; how = 'waiting'; chance = N.ran.waiting; }
         else if (on) { bus = s.plate; how = 'coming'; chance = N.ran.coming; leaves = Math.max(leaves, coming[s.plate] + N.turn); }
         else {
-          if (due < -3 && !queue.length) return;            // overdue and nobody there: it isn't going to run
+          if (due < (fresh ? -90 : -3) && !queue.length) return;            // overdue and nobody there: it isn't going to run
           how = queue.length ? 'another' : 'nobody';
           chance = clampAt([[5, N.ran[how][0]], [20, N.ran[how][1]]], due);
           if (due <= 5 && queue.length) bus = queue[0];     // before that its own bus may still turn up

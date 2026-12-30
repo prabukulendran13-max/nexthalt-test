@@ -1005,7 +1005,13 @@
     if (!S.result || !TR || (S.view !== 'results' && S.view !== 'detail') || renew()) return;
     // Just pulled away from the stop, a reading short of being sure you're on the bus: not the moment to say you've missed it.
     if (S.view === 'detail' && Object.keys(S.me).some(function (k) { return !S.me[k].on && !S.me[k].done && S.me[k].hits === 1; })) return;
-    TR.retime(S.result, progress(), undefined, S.view === 'detail' ? S.sel : null);
+    try { TR.retime(S.result, progress(), undefined, S.view === 'detail' ? S.sel : null); } catch (e) {
+      // Times that can't be brought up to date mustn't stand there as if they were: a fresh answer instead.
+      console.error(e);
+      track('retime-error', { what: String(e && e.message).slice(0, 80) });
+      if (!underWay()) { var r = S.result; ready().then(function () { return TR.plan(r.from, r.to, S.when); }).then(function (r2) { replaceResult(r, r2); }, function (x) { console.warn(x); }); }
+      return;
+    }
     renew();                                                       // the last bus on the list has just gone
   }
   function busById(id) { return (live.buses || []).filter(function (b) { return b.bus_id === id; })[0] || null; }
@@ -1185,7 +1191,7 @@
     var real = body, fresh = h('div'), at = [], el = document.activeElement, top = real.scrollTop;
     for (var n = real.contains(el) && el !== real ? el : null; n && n !== real; n = n.parentNode) at.unshift([].indexOf.call(n.parentNode.childNodes, n));
     body = fresh;
-    try { draw(); } finally { body = real; }
+    try { draw(); } catch (e) { body = real; renderPanel(); return; } finally { body = real; }
     var olds = [].slice.call(real.childNodes), news = [].slice.call(fresh.childNodes);
     news.forEach(function (x, i) {
       if (!olds[i]) real.appendChild(x);
@@ -1206,7 +1212,7 @@
   function goBack() {
     if (S.view === 'stop') { closeStop(); return; }
     if (S.view === 'detail' && S.depLeg != null) { S.depLeg = null; S.open.day = false; renderPanel(); return; }
-    if (S.view === 'detail') { if (S.result.all[S.sel]) S.result.all[S.sel].opened = false; S.view = 'results'; renderPanel(); setSheet('peek'); refreshMap(); return; }
+    if (S.view === 'detail') { if (S.result.all[S.sel]) S.result.all[S.sel].opened = false; S.view = 'results'; retime(); renderPanel(); setSheet('peek'); refreshMap(); return; }
     if (S.view === 'route') { closeRoute(); return; }
     if (S.view === 'saved') { S.view = S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : 'home'; renderPanel(); refreshMap(); return; }
     planSeq++;                                        // a search still going is dropped; the two places stay in their boxes
@@ -1522,6 +1528,7 @@
   // Why the bus isn't the one shown before.
   function movedText(o) {
     var m = o.moved;
+    if (o.gone && m.dep) return t(m.why === 'gone' ? 'moved.wasLast' : 'moved.lastOne', { route: m.route, time: clock(m.dep) });       // nothing after it
     return m.why === 'over' || m.why === 'past' && !m.dep ? t('moved.over') : t('moved.' + m.why, { route: m.route, time: clock(m.dep) });
   }
 
@@ -1754,14 +1761,14 @@
       main = o.gone ? t('warn.over') : wait < 1 ? t(stop ? 'go.nowStop' : 'go.now') : t(stop ? 'go.stop' : 'go.leave', { time: ahead ? clockNow(o.leave) : clock(o.leave) });
       side = ahead ? dayWord(ahead.day) : o.gone || wait < 1 ? '' : t('time.in', { time: whole(mins(wait)) });
     }
-    sum = o.done ? [] : [t('go.arrive', { time: S.result.when ? clockNow(o.arrive) : clock(o.arrive) }), started ? null : mins(o.mins), o.direct ? null : price(o)].filter(Boolean);
+    sum = o.done || o.gone ? [] : [t('go.arrive', { time: S.result.when ? clockNow(o.arrive) : clock(o.arrive) }), started ? null : mins(o.mins), o.direct ? null : price(o)].filter(Boolean);
     var next = !started && o.later[0], sooner = o.pick && !started, gone = o.moved && o.moved.why === 'gone' && busByReg(o.moved.bus && o.moved.bus.reg);
     return h('div', { class: 'trip-head' }, back, h('div', { class: 'th-main' },
       h('div', { class: 'th-r1' }, h('h2', { text: main }), !side ? null : S.result.when && !started ? h('button', { class: 'th-in th-day', type: 'button', 'aria-haspopup': 'dialog', onClick: openWhen }, side) : h('span', { class: 'th-in', text: side })),
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
       o.doubt && !o.gone && o.riding == null && !o.done ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
-      o.last && !(o.doubt && o.doubt.last) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t(dayKey('warn.last'))) : null,
-      o.overdue && !started ? h('div', { class: 'th-warn' }, icon('schedule'), h('span', { text: t('warn.overdue', { time: clock(o.dep) }) })) : null,
+      o.last && !(o.doubt && (o.doubt.last || o.doubt.arrive != null)) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t(dayKey('warn.last'))) : null,
+      o.overdue && o.riding == null && !o.done ? h('div', { class: 'th-warn' }, icon('schedule'), h('span', { text: t(o.unseen ? 'warn.unseenDue' : 'warn.overdue', { time: clock(o.waiting != null ? o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting].dep : o.dep) }) })) : null,
       !o.gone && !o.done && dueText(o) ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: dueText(o) })) : null,
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),
         gone ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { onBus(o, gone); } }, t('go.onIt')) : null) : null,
@@ -1811,8 +1818,11 @@
           if (S.result === r && S.view === 'detail') updatePanel();
           return;
         }
+        r.back = false;                                               // none all evening
+        if (S.result === r && S.view === 'detail') updatePanel();
       })();
     }
+    if (r.back === false) return h('div', { class: 'footnote hint', text: t('trip.noneBack') });
     return r.back ? h('div', { class: 'footnote hint', text: t(r.back > o.arrive ? 'trip.back' : 'trip.noBack', { time: clockNow(r.back) }) }) : null;
   }
   function tripBar(o) {

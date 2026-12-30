@@ -411,13 +411,23 @@
         // No live buses, and the time shown for the trip you've opened has come: nobody can see whether the bus has been. 9 in 10 come within 5 minutes
         // after it, 10 minutes far down the line (30 Dec 2026), so it isn't given up before that.
         var leg = busLegs(o.legs)[0], far = w.blind && leg && o.dep != null ? profileOf(leg) : 0;
-        o.overdue = !!(w.blind && (o.opened || o.going) && !res.when && !o.gone && o.riding == null && o.waiting == null && o.dep != null && w.now >= o.dep && w.now < o.dep + (far < 40 ? 5 : 10));
+        var quiet = w.blind || w.some(function (b) { return b.unseen && b.from > (leg ? leg.i : 0) && leg && b.key === leg.patternKey && same(b, leg.bus); });
+        if (quiet && !w.blind && leg && o.dep != null) far = profileOf(leg);
+        o.overdue = !!(quiet && (o.opened || o.going) && !res.when && !o.gone && o.riding == null && o.waiting == null && o.dep != null && w.now >= o.dep && w.now < o.dep + (far < 40 ? 5 : 10));
+        o.unseen = o.overdue && !w.blind;
         if (o.overdue) return;
         again(o, picked(o, w, res) || S(o.kind), w, res, at && at.trip === o.id ? at.away : null);
       });
       // One that's over, with others still there, only confuses: it leaves the list (and says so if it's open).
       var left = res.all.some(function (o) { return !o.gone && !o.extra && !o.direct; });
       res.all.forEach(function (o) { o.hidden = !!o.gone && left; });
+      // Two that have become the same trip, with the same buses between the same stops, are one line.
+      var seen = {};
+      res.all.forEach(function (o) {
+        if (o.direct || o.hidden || o.gone) return;
+        var k = o.kind + busLegs(o.legs).map(function (l) { return [l.bus.id, l.board, l.alight].join(); }).join('|');
+        if (seen[k] && o.id !== open) o.hidden = true; else seen[k] = true;
+      });
       reasons(res);
       return res;
     }
@@ -460,7 +470,7 @@
         // Why it isn't the bus that was shown: it has passed, you can't get there in time, or it never came.
         // Followed on the road and now beyond the stop: it has gone. Never seen, or lost, and its time isn't here yet: it isn't running. Without
         // live buses nobody knows whether it came.
-        var past = o.dep <= w.now + 1, why = coming ? 'late' : w.blind ? past ? 'past' : 'off' : bus && (past || o.source === 'live' || (want.reg && bus.reg === want.reg && o.dep <= w.now + 8)) ? 'gone' : !past ? 'off' : o.source === 'live' ? 'gone' : 'noshow';
+        var past = o.dep <= w.now + 1, why = coming ? 'late' : w.blind ? past ? 'past' : 'off' : bus && bus.unseen ? 'noshow' : bus && (past || o.source === 'live' || (want.reg && bus.reg === want.reg && o.dep <= w.now + 8)) ? 'gone' : !past ? 'off' : o.source === 'live' ? 'gone' : 'noshow';
         // One that comes at about the same time is the same bus to you, whichever departure it turns out to be.
         keep.moved = x && Math.abs(x.call.t - o.dep) < 5 ? null : { why: why, route: o.routes[0], dep: o.dep, bus: o.first, at: w.now };
         keep.pick = null;
@@ -516,6 +526,9 @@
       var here = m && left > 0.5 ? { id: stop, m: Math.round(left * E.W.speed), min: left } : { id: stop, m: 0 };
       var R = E.search(net, w, ask(o.to, w, [here], ends(o.to, true, o.kind === 'tuk'))), list = E.again(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, null, shownIn(o, at.leg));
       var next = busLegs(o.legs)[at.leg], x = list.filter(function (a) { return same(a.call.b, next.bus); })[0];
+      // No live buses, and its time has come: it's given a few minutes here too.
+      o.overdue = !!(w.blind && o.waiting === at.leg && !o.gone && next.dep != null && w.now >= next.dep && w.now < next.dep + (profileOf(next) < 40 ? 5 : 10));
+      if (o.overdue) return;
       // The one you were changing to isn't the one any more: say why, in case you're on it. For ten minutes: then it's old news.
       var was = w.filter(function (b) { return b.key === s.key && same(b, next.bus); })[0], coming = was && was.from <= s.i && was.t[s.i] != null;
       var moved = x ? o.waiting === at.leg && o.moved && w.now - o.moved.at <= 10 ? o.moved : null
