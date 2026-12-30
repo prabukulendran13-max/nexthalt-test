@@ -216,6 +216,7 @@
         else if (on) { bus = s.plate; how = 'coming'; chance = N.ran.coming; leaves = Math.max(leaves, coming[s.plate] + N.turn); }
         else {
           if (due < (fresh ? -90 : -3) && !queue.length) return;            // overdue and nobody there: it isn't going to run
+          if (fresh && due < -3) queue = [];                 // it may be on its way unseen: no reason for another to go in its place
           how = queue.length ? 'another' : 'nobody';
           chance = clampAt([[5, N.ran[how][0]], [20, N.ran[how][1]]], due);
           if (due <= 5 && queue.length) bus = queue[0];     // before that its own bus may still turn up

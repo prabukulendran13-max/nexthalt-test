@@ -526,8 +526,10 @@
       var here = m && left > 0.5 ? { id: stop, m: Math.round(left * E.W.speed), min: left } : { id: stop, m: 0 };
       var R = E.search(net, w, ask(o.to, w, [here], ends(o.to, true, o.kind === 'tuk'))), list = E.again(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, null, shownIn(o, at.leg));
       var next = busLegs(o.legs)[at.leg], x = list.filter(function (a) { return same(a.call.b, next.bus); })[0];
-      // No live buses, and its time has come: it's given a few minutes here too.
-      o.overdue = !!(w.blind && o.waiting === at.leg && !o.gone && next.dep != null && w.now >= next.dep && w.now < next.dep + (profileOf(next) < 40 ? 5 : 10));
+      // No live buses, or its first trip of the day and not in sight yet, and its time has come: it's given a few minutes here too.
+      var due = w.filter(function (b) { return b.key === s.key && same(b, next.bus); })[0], quiet = w.blind || !!(due && due.unseen && due.from > s.i);
+      o.overdue = !!(quiet && o.waiting === at.leg && !o.gone && next.dep != null && w.now >= next.dep && w.now < next.dep + (profileOf(next) < 40 ? 5 : 10));
+      o.unseen = o.overdue && !w.blind;
       if (o.overdue) return;
       // The one you were changing to isn't the one any more: say why, in case you're on it. For ten minutes: then it's old news.
       var was = w.filter(function (b) { return b.key === s.key && same(b, next.bus); })[0], coming = was && was.from <= s.i && was.t[s.i] != null;

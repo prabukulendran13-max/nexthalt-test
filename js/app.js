@@ -1009,7 +1009,12 @@
       // Times that can't be brought up to date mustn't stand there as if they were: a fresh answer instead.
       console.error(e);
       track('retime-error', { what: String(e && e.message).slice(0, 80) });
-      if (!underWay()) { var r = S.result; ready().then(function () { return TR.plan(r.from, r.to, S.when); }).then(function (r2) { replaceResult(r, r2); }, function (x) { console.warn(x); }); }
+      // Once a minute at most: planning asks for the buses, and that comes back here.
+      if (!underWay() && Date.now() - renewing > 60000) {
+        renewing = Date.now();
+        var r = S.result;
+        TR.plan(r.from, r.to, S.when).then(function (r2) { replaceResult(r, r2); }, function (x) { console.warn(x); });
+      }
       return;
     }
     renew();                                                       // the last bus on the list has just gone
@@ -1658,6 +1663,8 @@
     if (o.hurry && !S.result.when) text += '. ' + t('opt.hurry', { time: clock(o.hurry.dep) });
     return { source: o.source, text: text };
   }
+  // One that can't be drawn is left out; the others still show.
+  function cardSafe(o) { try { return card(o); } catch (e) { console.error(e); track('card-error', { what: String(e && e.message).slice(0, 80) }); return null; } }
   function card(o) {
     var note = smallPrint(o), why = whyText(o), split = o.tukFare ? t('opt.split', { bus: fmtFare(o.fare), tuk: fmtFare(o.tukFare) }) : '';
     var times = clock(o.leave) + ' → ' + clock(o.arrive);
@@ -1688,14 +1695,14 @@
     if (!bus.some(function (o) { return !o.direct; })) append(body, deadNote(r));
     append(body, [list.length ? liveNote() : null, tripNotice(bus.concat(tuk).filter(function (o) { return !o.direct && !o.gone; }))]);
     if (r.stroll) append(body, h('div', { class: 'live-note' }, icon('directions_walk'), t('note.stroll', { time: mins(r.stroll) })));
-    append(body, bus.map(card));
+    append(body, bus.map(cardSafe));
     var one = bus.filter(function (o) { return !o.direct; });
     if (one.length === 1 && !one[0].gone && one[0].later.length) append(body, h('div', { class: 'laters' }, one[0].later.slice(0, 2).map(function (x) {
       return h('button', { class: 'later-row', type: 'button', onClick: function () { track('later-from-list'); openTrip(one[0].id); pick(one[0], x.id); } }, h('span', { text: t('list.later') }), h('b', { text: clock(x.leave) + ' → ' + clock(x.arrive) }));
     })));
-    if (extra.length && S.open.extra) append(body, extra.map(card));
+    if (extra.length && S.open.extra) append(body, extra.map(cardSafe));
     else if (extra.length) append(body, h('button', { class: 'more-ways', type: 'button', onClick: function () { track('more-ways'); S.open.extra = true; renderPanel(); } }, t('results.more'), icon('expand_more')));
-    if (tuk.length) append(body, [h('h3', { class: 'opt-sub', text: t('results.tuk') }), tuk.map(card)]);
+    if (tuk.length) append(body, [h('h3', { class: 'opt-sub', text: t('results.tuk') }), tuk.map(cardSafe)]);
     body.onmouseleave = function () { if (!mobileMQ.matches && S.view === 'results') refreshMap({ keepView: true }); };
     var best = body.querySelector('.opt');
     if (best) best.classList.add('best');

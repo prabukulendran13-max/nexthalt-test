@@ -61,10 +61,11 @@
         out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: stuck(b.stuck), why: stuck(b.stuck) ? 'stuck' : null, stuck: b.stuck || 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
       });
 
-      // A bus's first trip of the day.
-      var born = {};
+      // A bus's first trip of the day, as long as that bus isn't in sight anywhere. (Once it is, it has left or it's standing somewhere: no longer unknown.)
+      var born = {}, seen = {};
+      live.forEach(function (b) { seen[b.reg] = true; });
       Object.keys(x.starts).forEach(function (k) { (x.starts[k] || []).forEach(function (s) { if (s.plate && !(born[s.plate] <= s.t)) born[s.plate] = s.t; }); });
-      function fresh(s) { return !!s.plate && born[s.plate] === s.t; }
+      function fresh(s) { return !!s.plate && born[s.plate] === s.t && !seen[s.plate]; }
 
       // Yet to leave. With no live buses, those that should be out already as well.
       Object.keys(net.lines).forEach(function (key) {
