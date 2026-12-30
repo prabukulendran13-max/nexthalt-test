@@ -15,6 +15,7 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "go.keepOpen": "Keep this page open to be told when to get off.",
     "toast.planFailed": "Something went wrong with that search. Please try again.",
     "go.check": "Look again at {time}: the bus may come a little sooner or later.",
     "go.checkDay": "Look again on the day: live times start then.",
@@ -360,6 +361,7 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "go.keepOpen": "බැසිය යුතු විට දැන ගැනීමට මෙම පිටුව විවෘතව තබන්න.",
     "toast.planFailed": "එම සෙවීමේ යම් දෝෂයක් විය. නැවත උත්සාහ කරන්න.",
     "go.check": "{time} ට නැවත බලන්න: බසය ටිකක් කලින් හෝ පසුව පැමිණිය හැක.",
     "go.checkDay": "එදින නැවත බලන්න: සජීවී වේලාවන් එවිට ආරම්භ වේ.",
@@ -714,6 +716,7 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "go.keepOpen": "எப்போது இறங்க வேண்டும் என அறிய இந்தப் பக்கத்தைத் திறந்தே வைத்திருங்கள்.",
     "toast.planFailed": "அந்தத் தேடலில் ஏதோ தவறு நேர்ந்தது. மீண்டும் முயற்சிக்கவும்.",
     "go.check": "{time}க்கு மீண்டும் பாருங்கள்: பேருந்து சற்று முன்னதாகவோ தாமதமாகவோ வரலாம்.",
     "go.checkDay": "அன்று மீண்டும் பாருங்கள்: நேரலை நேரங்கள் அப்போது தொடங்கும்.",

@@ -1058,6 +1058,7 @@
     syncCompact();
     syncWhen();
     draw();
+    stayAwake(me.on && S.view === 'detail');
     document.documentElement.setAttribute('data-view', S.view);
     if (S.view === 'loading') return;
     if (savedBtn) renderSavedBtn();
@@ -1590,7 +1591,7 @@
     }
     sum = o.done ? [] : [t('go.arrive', { time: clock(o.arrive) }), started ? null : mins(o.mins), o.direct ? null : price(o)].filter(Boolean);
     // The further off a bus is, the more its time can still move.
-    var hint = started || o.gone || o.direct ? '' : S.result.ahead > 0 ? t('go.checkDay') : o.leave - S.result.now >= 20 ? t('go.check', { time: clock(o.leave - 10) }) : '';
+    var hint = started && !o.done && me.on ? t('go.keepOpen') : started || o.gone || o.direct ? '' : S.result.ahead > 0 ? t('go.checkDay') : o.leave - S.result.now >= 20 ? t('go.check', { time: clock(o.leave - 10) }) : '';
     var next = !started && o.later[0], sooner = o.pick && !started, gone = o.moved && o.moved.why === 'gone' && busByReg(o.moved.bus && o.moved.bus.reg);
     return h('div', { class: 'trip-head' }, back, h('div', { class: 'th-main' },
       h('div', { class: 'th-r1' }, h('h2', { text: main }), side ? h('span', { class: 'th-in', text: side }) : null),
@@ -1628,7 +1629,7 @@
 
   function tripBar(o) {
     return h('div', { class: 'trip-bar' }, saveButton(o),
-      me.on || o.direct || (S.result.when && !startable(o)) || !('geolocation' in navigator) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { startMe(false); renderPanel(); } },
+      me.on || o.direct || (S.result.when && !startable(o)) || !('geolocation' in navigator) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { readySound(); startMe(false); renderPanel(); } },
         h('span', null, h('b', { text: t('trip.start') }), h('small', { text: t('trip.startSub') }))));
   }
 
@@ -2221,6 +2222,8 @@
     if (S.view === 'home') document.querySelectorAll('[data-live-route]').forEach(fillLiveCount);
     if (S.view !== 'results' && S.view !== 'detail' && S.view !== 'route' && S.view !== 'stop') return;
     if (touching) { held = true; return; }
+    // A phone that isn't moving may send no new location: then you're standing still: have you got off?
+    if (me.on && me.fix && Date.now() - me.heard > 15000) { me.speed = 0; trackTrip(true); }
     retime();
     updatePanel();
   }
@@ -2243,6 +2246,33 @@
   var ME_KEY = 'metroRoutes.locate';
   var BUS_SPEED = 4;     // m/s: faster than anyone walks (about 14 km/h), so you're on a vehicle
   var STOP_SPEED = 2;    // m/s: walking pace or still
+
+  // While a trip is followed the screen stays on: with it off the browser sleeps, and nobody would tell you to get off.
+  var awake = null, audio = null;
+  function stayAwake(on) {
+    if (on && !awake && navigator.wakeLock && document.visibilityState === 'visible') {
+      awake = 'asked';
+      navigator.wakeLock.request('screen').then(function (l) { awake = l; l.addEventListener('release', function () { awake = null; }); }, function () { awake = null; });
+    }
+    if (!on && awake && awake.release) { awake.release(); awake = null; }
+  }
+  document.addEventListener('visibilitychange', function () { stayAwake(me.on && S.view === 'detail'); });
+  // Sound is only allowed after a tap, so "Start trip" gets it ready.
+  function readySound() {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+  }
+  function ping() {
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    if (!audio) return;
+    try {
+      [0, 0.35].forEach(function (at) {
+        var o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + at;
+        o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+        g.gain.setValueAtTime(0.001, t0); g.gain.exponentialRampToValueAtTime(0.4, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+        o.start(t0); o.stop(t0 + 0.3);
+      });
+    } catch (e) {}
+  }
 
   function startMe(centre, how) {
     if (!('geolocation' in navigator)) { toast(t('toast.noLocation')); return; }
@@ -2272,7 +2302,7 @@
     if (c.speed != null && !isNaN(c.speed) && c.speed > 0) me.speed = c.speed;
     else if (me.ref && f.t - me.ref.t >= 5000) me.speed = MP.haversine(me.ref, f) / ((f.t - me.ref.t) / 1000);
     if (!me.ref || f.t - me.ref.t >= 5000) me.ref = f;
-    me.fix = f;
+    me.fix = f; me.heard = Date.now();
     drawMe();
     if (me.centre) centreOnMe();
     trackTrip();
@@ -2325,8 +2355,9 @@
 
   // On every fix: for each bus of the open trip, are you on it yet, and have you got off?
   // On it: past the stop where you get on, on its road, moving at bus speed, twice running.
-  // Off: at your stop at walking pace, or off its road twice running (with a good fix).
-  function trackTrip() {
+  // Off: at your stop at walking pace, standing near it for a minute and a half, the bus gone on without you, or off its road twice running.
+  // idle: no new location since last time, so nothing new about getting on.
+  function trackTrip(idle) {
     if (S.view !== 'detail' || !S.result || S.sel < 0) return;
     var j = S.result.all[S.sel];
     j.legs.forEach(function (leg, idx) {
@@ -2335,6 +2366,7 @@
       if (s.done || s.no) return;
       var R = legRange(leg), a = meAlong(leg);
       if (!s.on) {
+        if (idle) return;
         var forward = s.last == null || a > s.last;
         s.hits = a != null && me.speed >= BUS_SPEED && a > R.boardAt + 50 && a < R.alightAt - 30 && forward ? s.hits + 1 : 0;
         s.last = a;
@@ -2342,7 +2374,7 @@
         return;
       }
       if (a != null) { s.along = Math.max(s.along, a); s.miss = 0; }
-      else if (me.fix.acc <= 50) s.miss++;
+      else if (me.fix.acc <= 50 && !idle) s.miss++;
       // A tracked bus right where you are is the one you're on: ring it on the map.
       if (!S.ride[key]) {
         var b = (live.buses || []).filter(function (x) {
@@ -2352,10 +2384,12 @@
       }
       if (!s.buzzed && R.alightAt - s.along < 500) {
         s.buzzed = true;
-        if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+        ping();
         toast(t('ride.nextStop', { stop: stopName(leg.alight) }), 6000);
       }
-      if ((s.along >= R.alightAt - 40 && me.speed < STOP_SPEED) || s.miss >= 2) { s.on = false; s.done = true; delete S.ride[key]; }
+      var slow = me.speed < STOP_SPEED, left = R.alightAt - s.along, b0 = busById(S.ride[key]);
+      s.still = slow ? s.still || Date.now() : null;
+      if (slow && (left <= 40 || (left <= 150 && Date.now() - s.still > 90000) || (left <= 300 && b0 && b0.dir && b0.along > s.along + 400)) || s.miss >= 2) { s.on = false; s.done = true; delete S.ride[key]; }
     });
   }
 
