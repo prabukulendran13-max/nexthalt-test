@@ -1289,6 +1289,14 @@
     return { cls: 'none', text: t('live.noneComing') };
   }
 
+  // The bus to look for: its number plate, and how full it is once it's on this trip or waiting to start it.
+  function busTag(leg, board, ride) {
+    var b = ride || (live.buses || []).filter(function (x) { return x.bus_id === board.id; })[0];
+    var plate = b ? b.registration_number : board.bus && board.bus.plate;
+    var onIt = b && b.dir && b.dir.route.id + ':' + b.dir.key === leg.patternKey;
+    return !plate ? '' : plate + (onIt && b.total_capacity ? ', ' + t('bus.capacity', { a: b.current_capacity, b: b.total_capacity }) : '');
+  }
+
   /* ---------- when to leave ----------
    * Where each bus is comes from Lanka Metro; how fast the road is moving comes from Google. A bus is
    * slower than the cars around it, so its time is Google's driving time × pace(), plus BUS.stop
@@ -1322,7 +1330,7 @@
       return busMins(b.dir.route.id, b.dir.key, Math.max(0, b.along), g.stopAt[g.stopAt.length - 1]);
     }, now);
     return list && list.map(function (x) {
-      return { id: x.bus ? x.bus.bus_id : 'due:' + x.due + x.plate, eta: (x.leaves - now) / 60000 + run, leaves: (x.leaves - now) / 60000, due: x.due };
+      return { id: x.bus ? x.bus.bus_id : 'due:' + x.due + x.plate, eta: (x.leaves - now) / 60000 + run, leaves: (x.leaves - now) / 60000, due: x.due, plate: x.plate };
     });
   }
 
@@ -1679,6 +1687,7 @@
         : !way && stopAt === idx ? { cls: 'none', text: t('leave.over', { route: over }) } : legLive(leg, wantAt(idx), way && way.boards[idx], stuck);
       var bt = way && way.boards[idx], when = !bt ? '' : ride ? t('time.getOff', { time: clock(bt.off) })
         : bt.ready != null ? t('time.change', { time: clock(bt.at), wait: mins(bt.at - bt.ready) }) : t('time.bus', { time: clock(bt.at) });
+      var tag = ride || (leg === firstBus && bt) ? busTag(leg, bt, ride) : '';
       var n = leg.stopIds.length - 1, mids = leg.stopIds.slice(1, -1), listId = 'mid-' + key;
       var rideText = t('detail.ride', { stops: t('stops', { n: n }), dist: fmtDist(leg.m) });
       // "towards Kadawatha": the bus's direction, so it doesn't read as where the bus is now.
@@ -1707,7 +1716,8 @@
         },
           line,
           when ? h('span', { class: 'bus-when', text: when }) : null,
-          liveLine(ls, icon('chevron_right'), ride ? true : leg === firstBus && !riding)),
+          liveLine(ls, icon('chevron_right'), ride ? true : leg === firstBus && !riding),
+          tag ? h('span', { class: 'bus-tag', text: tag }) : null),
         ride ? h('button', {
           class: 'text-btn not-on', type: 'button',
           onClick: function () {
