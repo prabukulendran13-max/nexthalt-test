@@ -90,13 +90,19 @@
     add(live[0]);
     add(live.filter(function (x) { return x.w; }).sort(function (a, b) { return arrive(a) - arrive(b); })[0]);
     add(live.filter(function (x) { return sameRoutes(x.j, walkBest); })[0]);
-    live.forEach(function (x) { if (out.length < MIN_OPTIONS && x.j.transfers <= out[0].j.transfers) add(x); });
     var soonest = least(live.concat({}), arrive);
-    add(once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
+    var far = once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
       .filter(function (x) { return x.w && !how.over(x.j) && arrive(x) <= soonest - WALK_SOONER; })
       .sort(function (a, b) { return a.at - b.at; }).slice(0, 5)
       .map(function (x) { var j = bestChanges(net, x.j, how); return { j: j, w: how.timed(j), at: how.rate(j) }; })
-      .sort(function (a, b) { return a.at - b.at; })[0]);
+      .sort(function (a, b) { return a.at - b.at; })[0];
+    var near = out[0];
+    add(far);
+    // Beside a quick longer walk, only the best with less walking: not more that change more and arrive later.
+    live.forEach(function (x) {
+      if (far && far.j.transfers < x.j.transfers && arrive(far) <= arrive(x) + CLEARLY_SOONER) return;
+      if (out.length < MIN_OPTIONS && x.j.transfers <= near.j.transfers) add(x);
+    });
     // The last bus has gone on all of them: the plainest two, so it's clear which.
     if (!out.length) pool.slice(0, 2).forEach(function (j) { add({ j: j }); });
     r.journeys = out.map(function (x) { return x.j; }).concat(tuks);
