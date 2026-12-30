@@ -1291,19 +1291,26 @@
 
   /* ---------- when to leave ----------
    * Where each bus is comes from Lanka Metro; how fast the road is moving comes from Google. A bus is
-   * slower than the cars around it, so its time is Google's driving time × BUS.drive, plus BUS.stop
-   * seconds for each stop on the way. Both numbers were fitted to real buses. The choosing
+   * slower than the cars around it, so its time is Google's driving time × pace(), plus BUS.stop
+   * seconds for each stop on the way. Both were fitted to real buses. The choosing
    * is in timing.js. */
-  // 29 Dec 2026, 6:25-7:10 pm, 73 buses, tested on buses left out of the fit: typically 1 minute off for a
-  // bus 5-10 minutes away and 2 minutes off at 20-40 (4 in 5 within 4 minutes). Weekend and morning not checked.
-  var BUS = { drive: 1.3, stop: 2 };
+  // Measured against real buses. Evening rush (29 Dec 2026, 6:25-7:55 pm, 79 buses): 1.3 leans neither early
+  // nor late. Afternoon (30 Dec, 2:38-2:57 pm, 48 buses): 1.3 has them a minute late 5-10 minutes away, and
+  // 1.18 fits. Mornings and weekends aren't measured: they get 1.18, as a bus that comes before its time is
+  // missed, and one that comes after is only waited for. Between the two the change is gradual.
+  var BUS = { drive: [[0, 1.18], [16, 1.18], [18, 1.3], [20, 1.3], [21, 1.18], [24, 1.18]], stop: 2 };
+  function pace() {
+    var h = (Date.now() / 3600000 + 5.5) % 24, d = BUS.drive, i = 1;   // the hour in Colombo
+    while (h > d[i][0]) i++;
+    return d[i - 1][1] + (d[i][1] - d[i - 1][1]) * (h - d[i - 1][0]) / (d[i][0] - d[i - 1][0]);
+  }
   var ROUTE_KMH = { CM01: 19.2, CM02: 20.9, CM03: 24.3, CM04: 22.6, CM05: 21.9, CM08: 24.9 }, ANY_KMH = 21;   // without traffic
 
   function busMins(routeId, dir, from, to) {
     var g = dirGeom(routeId, dir), sec = GR.driveSecs(routeId + ':' + dir, from, to);
     if (sec == null) return (to - from) / 1000 / (ROUTE_KMH[routeId] || ANY_KMH) * 60;
     var stops = g.stopAt.filter(function (a) { return a > from + 15 && a < to - 15; }).length;
-    return (sec * BUS.drive + stops * BUS.stop) / 60;
+    return (sec * pace() + stops * BUS.stop) / 60;
   }
 
   // Buses that haven't left the first stop yet, by the timetable: { id, eta at your stop, leaves }.
@@ -2764,5 +2771,5 @@
   initGoogle().then(pollLive);
 
   // Exposed for debugging in the browser console.
-  window.MetroApp = { state: S, net: net, plan: runPlan, setPoint: setPoint, live: live, busesTo: busesTo, dirGeom: dirGeom, busMins: busMins, waysFor: waysFor, BUS: BUS };
+  window.MetroApp = { state: S, net: net, plan: runPlan, setPoint: setPoint, live: live, busesTo: busesTo, dirGeom: dirGeom, busMins: busMins, waysFor: waysFor, pace: pace };
 })();

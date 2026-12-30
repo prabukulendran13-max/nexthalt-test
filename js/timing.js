@@ -11,7 +11,9 @@
 (function (root) {
   'use strict';
   var DEFAULTS = {
-    buffer: 2,        // be at the first stop this long before the bus
+    buffer: 2,        // be at the first stop at least this long before the bus, and more the further away it is:
+    early: [1.2, 0.13, 5],   // 1.2 min + 13% of the minutes it's away, up to 5. Against real buses you'd miss about
+                             // 1 in 10 by leaving then; with 2 min always, up to 3 in 10
     change: 1,        // at a change, a bus due sooner than this after you arrive isn't counted on
     tight: 3,         // a change with less than this to spare is called tight
     boardWithin: 150  // how far ahead a bus can be timed at your stop
@@ -53,7 +55,7 @@
       var r = follow(steps, i + 1, b.eta + ride(first, b), o);
       r.boards[i] = { id: b.id, at: b.eta, off: b.eta + ride(first, b), bus: b };
       r.firstId = b.id;
-      r.leave = Math.max(0, spare - o.buffer);
+      r.leave = Math.max(0, spare - Math.max(o.buffer, Math.min(o.early[2], o.early[0] + o.early[1] * b.eta)));
       r.rush = spare < o.buffer;
       ways.push(r);
     });
