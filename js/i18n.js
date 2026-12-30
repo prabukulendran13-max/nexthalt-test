@@ -14,6 +14,17 @@
   var D = {};
 
   D.en = {
+    "trip.backSure": "Last way back you can count on: leave by {time}.",
+    "go.strayed": "You've left this route",
+    "ride.offNext": "Get off at the next stop",
+    "go.past": "You've passed {stop}",
+    "toast.rough": "Your phone only knows roughly where you are (within {dist}). Type a place, or choose it on the map.",
+    "trip.backMaybe": "It rests on the day's last bus, which doesn't always run.",
+    "trip.backMore": "There's one more at {time}, but a day's last bus doesn't always run.",
+    "trip.stop": "Stop following this trip",
+    "ride.stuck": "The bus hasn't moved for {time}",
+    "ride.guess": "You should be close to {stop} by now. Your location can't be seen, so look out for it.",
+    "ride.soon": "Get ready to get off: {stops} to {stop}",
     "warn.unseenDue": "Due {time}. Not seen on the road yet, so give it a few more minutes.",
     "trip.noneBack": "No bus back today.",
     "moved.lastOne": "The {time} {route} was the last one today.",
@@ -419,6 +430,17 @@
   };
 
   D.si = {
+    "trip.backSure": "විශ්වාස කළ හැකි අවසන් ආපසු ගමන: {time} ට පෙර පිටත් වන්න.",
+    "go.strayed": "ඔබ මෙම මාර්ගයෙන් ඉවත් වී ඇත",
+    "ride.offNext": "ඊළඟ නැවතුමෙන් බසින්න",
+    "go.past": "ඔබ {stop} පසු කර ඇත",
+    "toast.rough": "ඔබ සිටින තැන දුරකථනය දන්නේ දළ වශයෙන් පමණි ({dist} ඇතුළත). ස්ථානයක් ටයිප් කරන්න, නැතහොත් සිතියමෙන් තෝරන්න.",
+    "trip.backMaybe": "එය රඳා පවතින්නේ දවසේ අවසන් බසය මත වන අතර, එය සැමවිටම ධාවනය නොවේ.",
+    "trip.backMore": "{time} ට තවත් එකක් ඇත, නමුත් දවසේ අවසන් බසය සැමවිටම ධාවනය නොවේ.",
+    "trip.stop": "මෙම ගමන අනුගමනය කිරීම නවත්වන්න",
+    "ride.stuck": "බසය {time}ක් තිස්සේ ගමන් කර නැත",
+    "ride.guess": "ඔබ දැන් {stop} ට ආසන්න විය යුතුයි. ඔබ සිටින තැන පෙනෙන්නේ නැත, එබැවින් ඒ ගැන විමසිලිමත් වන්න.",
+    "ride.soon": "බසින්න සූදානම් වන්න: {stop} ට {stops}",
     "warn.unseenDue": "{time} ට පැමිණිය යුතුය. තවම පාරේ දැක නැත, තව මිනිත්තු කිහිපයක් රැඳී සිටින්න.",
     "trip.noneBack": "අද ආපසු ඒමට බසයක් නැත.",
     "moved.lastOne": "{time} {route} බසය අද අවසන් එකයි.",
@@ -833,6 +855,17 @@
   };
 
   D.ta = {
+    "trip.backSure": "நம்பக்கூடிய கடைசித் திரும்பும் வழி: {time}க்குள் புறப்படுங்கள்.",
+    "go.strayed": "நீங்கள் இந்த வழித்தடத்தை விட்டு விலகிவிட்டீர்கள்",
+    "ride.offNext": "அடுத்த நிறுத்தத்தில் இறங்குங்கள்",
+    "go.past": "நீங்கள் {stop}ஐக் கடந்துவிட்டீர்கள்",
+    "toast.rough": "நீங்கள் இருக்கும் இடம் உங்கள் தொலைபேசிக்குத் தோராயமாகவே தெரியும் ({dist}க்குள்). ஓர் இடத்தைத் தட்டச்சு செய்யுங்கள், அல்லது வரைபடத்தில் தேர்ந்தெடுங்கள்.",
+    "trip.backMaybe": "இது நாளின் கடைசிப் பேருந்தைச் சார்ந்தது, அது எப்போதும் ஓடுவதில்லை.",
+    "trip.backMore": "{time}க்கு மேலும் ஒன்று உண்டு, ஆனால் நாளின் கடைசிப் பேருந்து எப்போதும் ஓடுவதில்லை.",
+    "trip.stop": "இந்தப் பயணத்தைப் பின்தொடர்வதை நிறுத்து",
+    "ride.stuck": "பேருந்து {time} நகரவில்லை",
+    "ride.guess": "நீங்கள் இப்போது {stop} அருகில் இருக்க வேண்டும். உங்கள் இருப்பிடம் தெரியவில்லை, எனவே கவனமாகப் பாருங்கள்.",
+    "ride.soon": "இறங்கத் தயாராகுங்கள்: {stop}க்கு {stops}",
     "warn.unseenDue": "{time}க்கு வர வேண்டியது. இன்னும் சாலையில் காணப்படவில்லை; இன்னும் சில நிமிடங்கள் காத்திருங்கள்.",
     "trip.noneBack": "இன்று திரும்ப பேருந்து இல்லை.",
     "moved.lastOne": "{time} {route} இன்றைய கடைசிப் பேருந்து.",

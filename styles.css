@@ -673,6 +673,10 @@ button.dep-row:hover { background: var(--canvas); }
 .me-card.off { background: none; padding: 0; }
 .me-card.off .chip-btn .ms { color: #1a73e8; }
 .me-card.free > .ms { margin-top: 1px; }
+.me-card.strip { padding: 0 4px 0 0; align-items: center; flex-wrap: nowrap; gap: 0; }
+.strip-go { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 8px 4px 8px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.strip-go span:nth-child(2) { flex: 1; min-width: 0; }
+.strip-go .ms { color: #1a73e8; font-size: 20px; flex: none; }
 .free-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .free-sub { font-size: 13px; font-weight: 400; color: var(--slate); }
 .free-acts { display: flex; align-items: center; gap: 12px; margin-top: 6px; }

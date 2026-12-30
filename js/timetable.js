@@ -17,6 +17,8 @@
     var local = new Date(now + 330 * MIN - 180 * MIN);
     return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - 330 * MIN;
   }
+  // A request the network has forgotten: given up, so that it's asked again.
+  function within(ms, p) { return Promise.race([p, new Promise(function (ok, no) { setTimeout(function () { no(new Error('no answer in time')); }, ms); })]); }
   function dayName(start) { return new Date(start + 330 * MIN).toISOString().slice(0, 10); }
   function key(id, days) { return id + '|' + dayName(dayStart(Date.now()) + (days || 0) * DAY); }
 
@@ -33,12 +35,12 @@
   // days: 0 = today, 1 = tomorrow, up to a week. Resolves to true when something new came.
   function load(route, days) {
     var k = key(route.id, days), g = got[k] || (got[k] = {}), now = Date.now(), start = dayStart(now) + (days || 0) * DAY;
-    if (g.loading || (g.at && now - g.at < KEEP) || now - g.tried < RETRY) return g.loading || Promise.resolve(false);
+    if (g.loading || (g.at && now - g.at < KEEP) || now - g.tried < (g.failed > 2 ? RETRY : 20 * 1000)) return g.loading || Promise.resolve(false);
     g.tried = now;
-    return (g.loading = fetch(URL + '?route=' + encodeURIComponent(route.id) + '&date=' + dayName(start)).then(function (r) {
+    return (g.loading = within(12000, fetch(URL + '?route=' + encodeURIComponent(route.id) + '&date=' + dayName(start)).then(function (r) {
       if (!r.ok) throw new Error('timetable ' + r.status);
       return r.json();
-    }).then(function (j) {
+    })).then(function (j) {
       var dirs = {}, all = 0, set = 0;
       Object.keys(route.dirs).forEach(function (d) { dirs[d] = []; });
       j.data.directions.forEach(function (d) {
@@ -53,9 +55,9 @@
       g.loose = !j.data.roster_published || (all > 0 && set < all / 2);
       Object.keys(dirs).forEach(function (d) { dirs[d] = dirs[d].filter(function (s) { return g.loose || s.plate; }).sort(function (a, b) { return a.t - b.t || (a.plate ? 0 : 1) - (b.plate ? 0 : 1); })
         .filter(function (s, i, l) { return s.plate || !i || l[i - 1].t !== s.t; }); });      // a trip is often listed twice, once without a bus
-      g.none = !all; g.dirs = dirs; g.at = Date.now(); g.loading = null;
+      g.none = !all; g.dirs = dirs; g.at = Date.now(); g.failed = 0; g.loading = null;
       return true;
-    }).catch(function (e) { console.warn(e); g.loading = null; return false; }));
+    }).catch(function (e) { console.warn(e); g.failed = (g.failed || 0) + 1; g.loading = null; return false; }));
   }
 
   // Nothing listed for that day on any line: it isn't out yet, which is not the same as no buses.
