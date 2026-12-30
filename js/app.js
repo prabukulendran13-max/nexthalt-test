@@ -1890,7 +1890,7 @@
       return h('div', { class: 'st-sub live ok' }, h('span', { text: text }));
     }
     if (S.result.when && leg.due != null) text = t('word.' + leg.source) + (R.board === 0 ? '' : ': ' + t('live.setsOff', { stop: stopName(R.d.stops[0]), time: clock(leg.due) }));
-    else if (leg.how === 'waiting' && leg.due != null && leg.due < S.result.now - 2) text = t('live.overdue', { time: clock(leg.due), stop: stopName(R.d.stops[0]) });
+    else if ((leg.how === 'waiting' || leg.how === 'coming') && leg.due != null && leg.due < S.result.now - 2) text = t('live.overdue', { time: clock(leg.due), stop: stopName(R.d.stops[0]) });
     else text = t('word.' + leg.source) + ': ' + (leg.how === 'waiting' || leg.how === 'coming' ? R.board === 0 ? t('live.leavesHere') : t('live.leaves', { stop: stopName(R.d.stops[0]) }) : t('live.unseen'));
     return h('div', { class: 'st-sub src-line' }, h('span', { text: text }));
   }

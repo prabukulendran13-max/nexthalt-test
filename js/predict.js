@@ -201,7 +201,10 @@
       var used = {}, named = {}, out = [], waiting = (q.waiting || []).slice(), coming = q.coming || {}, R = N.range.notLeftUsual;
       q.starts.forEach(function (s) { if (s.t > q.now - 20 * MIN) named[s.plate] = Math.min(named[s.plate] || Infinity, s.t); });
       q.starts.forEach(function (s) {
-        var due = (s.t - q.now) / MIN, there = due >= -90 && waiting.indexOf(s.plate) >= 0;      // its own bus is standing there: late, but it will go
+        // Its own bus is standing there, or on its way back to it with nothing else to run: late, but it will go (30 Dec 2026: both that were, 32 and
+        // 57 minutes late).
+        var due = (s.t - q.now) / MIN, back = coming[s.plate] != null && !used[s.plate] && !q.starts.some(function (u) { return u.plate === s.plate && u.t > s.t; });
+        var there = due >= -90 && (waiting.indexOf(s.plate) >= 0 || back);
         if ((q.taken || []).indexOf(s) >= 0 || (due < -20 && !there) || due > (q.within || 180)) return;
         var here = waiting.indexOf(s.plate) >= 0 && !used[s.plate], on = coming[s.plate] != null && !used[s.plate], bus = null, how, chance, leaves = Math.max(due + N.leaves, 0.5);
         // the queue: buses standing here whose own start is later
