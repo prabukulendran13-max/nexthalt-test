@@ -75,7 +75,7 @@
           var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, leaves), from = 0;
           if (leaves + m[m.length - 1] < now) return;
           while (leaves + m[from] < now) from++;
-          out.push(Object.assign({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', t: m.map(function (r, i) { return i ? leaves + r : (s.t - x.day) / MIN; }) }, doubt(s, N.miss.never)));
+          out.push(Object.assign({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', t: m.map(function (r, i) { return i || (s.t - x.day) / MIN < now ? leaves + r : (s.t - x.day) / MIN; }) }, doubt(s, N.miss.never)));
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {

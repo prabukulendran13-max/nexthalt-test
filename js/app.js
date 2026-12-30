@@ -892,8 +892,13 @@
     var seq = ++planSeq, from = S.from, to = S.to, when = S.when;
     S.view = 'loading'; S.sel = -1; S.result = null; S.editing = false;
     renderPanel(); setSheet('peek');
-    await locate([from, to]);
+    var lost = await locate([from, to]);
     if (seq !== planSeq || !S.from || !S.to) return;
+    if (lost) {                                                     // never found: ask for a place instead of starting from somewhere old
+      var which = lost === from ? 'from' : 'to';
+      S[which] = null; S.view = 'home'; inputFor(which).value = ''; syncClearButtons(); renderPanel(); inputFor(which).focus();
+      return;
+    }
     // A time that has gone by since it was chosen means now.
     if (when && !when.by && when.day + when.min * 60000 <= Date.now()) when = S.when = null;
     var r;
@@ -935,7 +940,7 @@
     var open = S.view === 'detail' ? r.all[S.sel] : null, at = open && r2.all.filter(function (o) { return o.kind === open.kind && o.sig === open.sig && !(r.guess && o.arrive > open.arrive + 15); })[0];
     S.result = r2; r2.madeBlind = false; explain(r2); S.depLeg = null;
     S.sel = at ? at.id : r2.all.length ? 0 : -1;
-    if (at) at.opened = true;
+    if (at) { at.opened = true; if (open.pick) { at.pick = open.pick; TR.retime(r2, null, at.id, at.id); } }
     else if (open) { S.view = 'results'; toast(t('toast.changed'), 6000); }
     if (S.view === 'results' || S.view === 'detail') renderPanel();
     refreshMap({ keepView: true });
@@ -998,7 +1003,7 @@
     if (!S.result || !TR || (S.view !== 'results' && S.view !== 'detail') || renew()) return;
     // Just pulled away from the stop, a reading short of being sure you're on the bus: not the moment to say you've missed it.
     if (S.view === 'detail' && Object.keys(S.me).some(function (k) { return !S.me[k].on && !S.me[k].done && S.me[k].hits === 1; })) return;
-    TR.retime(S.result, progress());
+    TR.retime(S.result, progress(), undefined, S.view === 'detail' ? S.sel : null);
     renew();                                                       // the last bus on the list has just gone
   }
   function busById(id) { return (live.buses || []).filter(function (b) { return b.bus_id === id; })[0] || null; }
@@ -1189,7 +1194,7 @@
   function goBack() {
     if (S.view === 'stop') { closeStop(); return; }
     if (S.view === 'detail' && S.depLeg != null) { S.depLeg = null; S.open.day = false; renderPanel(); return; }
-    if (S.view === 'detail') { S.view = 'results'; renderPanel(); setSheet('peek'); refreshMap(); return; }
+    if (S.view === 'detail') { if (S.result.all[S.sel]) S.result.all[S.sel].opened = false; S.view = 'results'; renderPanel(); setSheet('peek'); refreshMap(); return; }
     if (S.view === 'route') { closeRoute(); return; }
     if (S.view === 'saved') { S.view = S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : 'home'; renderPanel(); refreshMap(); return; }
     planSeq++;                                        // a search still going is dropped; the two places stay in their boxes
@@ -1433,15 +1438,18 @@
       input.focus();
     });
   }
-  // Before a search: the ends that are "your location", as it is now. Not found: where you last were, and that's said.
+  // Before a search: the ends that are "your location", as it is now. Not found: where you last were on this page, and that's said; if you never
+  // were, that end is given back.
   async function locate(points) {
     var mine = points.filter(isHere);
-    if (!mine.length || mine.every(function (p) { return p.t && Date.now() - p.t < 30000; })) return;
-    var at = await whereNow(5000);
+    if (!mine.length || mine.every(function (p) { return p.t && Date.now() - p.t < 30000; })) return null;
+    var at = await whereNow(5000), lost = null;
     mine.forEach(function (p) {
       if (at) { p.lat = at.lat; p.lng = at.lng; p.me = true; p.t = Date.now(); }
       else if (!p.t || Date.now() - p.t > 5 * 60 * 1000) toast(p.t ? t('toast.oldLocation', { time: clockNow((p.t - midnight()) / 60000) }) : t('toast.noLocation'), 7000);
+      if (!at && !p.t) lost = p;
     });
+    return lost;
   }
 
   function renderLoading() {
@@ -1474,7 +1482,7 @@
 
   // Against the time you had to be there by: only just in time, or, once you're on your way, too late.
   function dueText(o) {
-    var due = S.result.due;
+    var due = S.result.due != null ? S.result.due : S.result.when && S.result.when.by && o.arrive > S.result.when.min ? S.result.when.min : null;
     if (due != null) return o.arrive > due ? t('by.late', { n: whole(mins(o.arrive - due)), time: clockNow(due) }) : '';
     return o.close != null ? t(o.close < 1 ? 'by.none' : 'by.close', { n: whole(mins(o.close)) }) : '';
   }
@@ -1727,7 +1735,7 @@
     } else if (o.waiting != null) {
       var nx = o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting];
       main = t('go.next', { route: nx.routeId, stop: stopName(nx.board) }); side = soon(nx.dep);
-    } else if (o.going) {
+    } else if (o.going || o.overdue) {
       main = t('go.next', { route: firstBus(o).routeId, stop: stopName(firstBus(o).board) }); side = soon(o.dep);
     } else {
       var ahead = S.result.when, wait = ahead ? 99 : o.leave - Math.floor(S.result.now), stop = ownStop(o);
@@ -1741,6 +1749,7 @@
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
       o.doubt && !o.gone && o.riding == null && !o.done ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
       o.last && !(o.doubt && o.doubt.last) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t(dayKey('warn.last'))) : null,
+      o.overdue && !started ? h('div', { class: 'th-warn' }, icon('schedule'), h('span', { text: t('warn.overdue', { time: clock(o.dep) }) })) : null,
       !o.gone && !o.done && dueText(o) ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: dueText(o) })) : null,
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),
         gone ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { onBus(o, gone); } }, t('go.onIt')) : null) : null,
@@ -1792,7 +1801,7 @@
         }
       })();
     }
-    return r.back && r.back > o.arrive ? h('div', { class: 'footnote hint', text: t('trip.back', { time: clockNow(r.back) }) }) : null;
+    return r.back ? h('div', { class: 'footnote hint', text: t(r.back > o.arrive ? 'trip.back' : 'trip.noBack', { time: clockNow(r.back) }) }) : null;
   }
   function tripBar(o) {
     return h('div', { class: 'trip-bar' }, saveButton(o),
@@ -2216,7 +2225,7 @@
   function forgetOld() {
     var now = Date.now();
     if (live.buses) live.buses = live.buses.filter(function (b) { return now - b.heard < KNOWN_MS; });
-    if (now - (live.lastGood || 0) > KNOWN_MS) { live.buses = null; live.off = live.reading && !live.off ? null : 'error'; }
+    if (now - (live.lastGood || 0) > KNOWN_MS) { live.buses = null; live.off = 'error'; }
     live.count = live.buses ? live.buses.length : null;
     live.byRoute = {};
     (live.buses || []).forEach(function (b) { var id = routeByLmt[b.route_id].id; live.byRoute[id] = (live.byRoute[id] || 0) + 1; });
@@ -2613,14 +2622,19 @@
       if (s.done) return;
       var R = legRange(leg), a = meAlong(leg);
       if (!s.on) {
-        if (idle) return;
+        // A later bus only once you're off the one before, or out of touch so long that nobody could have seen you get off.
+        if (idle || j.legs.some(function (l, n) { var q = n < idx && S.me[legKey(n)]; return q && q.on && !q.gap; })) return;
         // "Not on this bus?" was about that bus: another one, or five minutes later, is a new case.
         var b = a != null && busAround(R, a), refused = S.notOn[key] && (b ? b.bus_id === S.notOn[key] : now - s.no < 5 * 60 * 1000);
         s.hits = !refused && a != null && fast && a > R.boardAt + 50 && a < R.alightAt - 30 && (s.last == null || a > s.last) ? s.hits + 1 : 0;
         s.last = a;
-        if (s.hits >= 2) { s.on = true; s.along = a; s.offAt = null; track('riding-detected', { route: R.route, tracked: !!S.ride[key] }); }
+        if (s.hits >= 2) {
+          j.legs.forEach(function (l, n) { var q = n < idx && S.me[legKey(n)]; if (q && q.on) { q.on = false; q.done = true; delete S.ride[legKey(n)]; } });
+          s.on = true; s.along = a; s.offAt = null; track('riding-detected', { route: R.route, tracked: !!S.ride[key] });
+        }
         return;
       }
+      if (!idle) { if (s.t && me.fix.t - s.t > 60000) s.gap = true; s.t = me.fix.t; }          // more than a minute without a location
       if (a != null) { s.along = Math.max(s.along, a); s.offAt = null; }
       else if (!idle) s.offAt = s.offAt || me.fix.t;
       // A tracked bus right where you are is the one you're on: ring it on the map.
@@ -2631,7 +2645,8 @@
         ping();
         toast(t('ride.nextStop', { stop: stopName(leg.alight) }), 6000);
       }
-      var beyond = !idle && fast && left < 500 && alongCands(R.g, me.fix).some(function (x) { return x.off <= offRoad() && x.along > R.alightAt + 120 && x.along < R.alightAt + 4000; });
+      // (Not where the road comes back past itself, as at Maharagama Apeksha Hospital: there the same spot is also still short of your stop.)
+      var beyond = !idle && !s.gap && fast && left < 500 && (a == null || a > R.alightAt + 100) && alongCands(R.g, me.fix).some(function (x) { return x.off <= offRoad() && x.along > R.alightAt + 120 && x.along < R.alightAt + 4000; });
       if (!idle) s.over = beyond ? (s.over || 0) + 1 : 0;
       if (s.over >= 2 && !s.past) { s.past = true; ping(); toast(t('ride.past', { stop: stopName(leg.alight) }), 8000); }
       s.still = slow ? s.still || now : null;

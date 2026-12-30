@@ -14,6 +14,8 @@
   var D = {};
 
   D.en = {
+    "warn.overdue": "Due {time}. We can't see it without live buses, so give it a few more minutes.",
+    "trip.noBack": "The last way back leaves at {time}, before you get there.",
     "about.not": "CM06 isn't running. The Christmas Express, SPR1, is only for the season.",
     "about.map": "its map",
     "about.data": "Routes, stops and fares are Lanka Metro's, read on",
@@ -412,6 +414,8 @@
   };
 
   D.si = {
+    "warn.overdue": "{time} ට පැමිණිය යුතුය. සජීවී බස් නොමැතිව අපට එය නොපෙනේ, තව මිනිත්තු කිහිපයක් රැඳී සිටින්න.",
+    "trip.noBack": "ආපසු එන අවසන් ක්‍රමය {time} ට පිටත් වේ, ඔබ ළඟා වීමට පෙර.",
     "about.not": "CM06 ධාවනය නොවේ. නත්තල් සීඝ්‍රගාමී SPR1 මෙම සමයට පමණි.",
     "about.map": "එහි සිතියම",
     "about.data": "මාර්ග, නැවතුම් සහ ගාස්තු ලංකා මෙට්‍රෝ සතුය, කියවූ දිනය",
@@ -819,6 +823,8 @@
   };
 
   D.ta = {
+    "warn.overdue": "{time}க்கு வர வேண்டியது. நேரலை இல்லாமல் அது எங்களுக்குத் தெரியாது; இன்னும் சில நிமிடங்கள் காத்திருங்கள்.",
+    "trip.noBack": "திரும்பும் கடைசி வழி {time}க்குப் புறப்படுகிறது, நீங்கள் சேரும் முன்.",
     "about.not": "CM06 இயங்கவில்லை. கிறிஸ்துமஸ் எக்ஸ்பிரஸ் SPR1 இந்தப் பருவத்திற்கு மட்டும்.",
     "about.map": "அதன் வரைபடம்",
     "about.data": "வழிகள், நிறுத்தங்கள், கட்டணங்கள் லங்கா மெட்ரோவினுடையவை, எடுத்த நாள்",

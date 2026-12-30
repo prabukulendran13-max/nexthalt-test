@@ -103,6 +103,8 @@
   function missChance(slack, ahead) { return above(slack / (1.05 * Math.sqrt(Math.max(1, ahead)))); }
   // ... or it never comes at all (bus.ghost, the chance of that).
   function gone(bus, p) { return bus.ghost ? 1 - (1 - p) * (1 - bus.ghost) : p; }
+  // The part of it that's about time alone: a later bus of the same line is no surer to run, so not running is no reason to plan on that one.
+  function byTime(p, bus) { return bus.ghost ? 1 - (1 - p) / (1 - bus.ghost) : p; }
   function chance(q, slack, call, first) { return gone(call.b, (q.miss || missChance)(slack, call.t - q.now, call.b, call.i, first)); }
 
   // To be there by a set time, with `left` minutes to spare if the bus is on time; sd: how far out that bus's time may be. Early minutes are
@@ -232,7 +234,7 @@
           var y = c.ways[n];
           // Even if you're sure to catch it, would it get in? Most are out before the odds need working out.
           if (y.rides >= w.maxRides || y.on & bit || !room(out, y.id, wait + y.cost)) continue;
-          if (p < 0 && (p = chance(q, slack, c, false)) > w.risky && slack < 30 && !c.missed.last) break;
+          if (p < 0 && byTime(p = chance(q, slack, c, false), c.b) > w.risky && slack < 30 && !c.missed.last) break;
           var cost = wait + y.cost + lost(c, y, p);
           if (room(out, y.id, cost)) keep(out, { cost: cost, id: y.id, sig: y.sig, rides: y.rides, on: y.on, walk: { to: near.id, m: near.m }, call: c, way: y, slack: slack, p: p });
         }
@@ -295,7 +297,7 @@
     if (spare < 0 || left < 0) return null;
     var odds = c.odds || (c.odds = []);                       // the chance of missing it, by minutes early: the same whichever way you go on
     if (c.safe == null) c.safe = R.q.safe ? Math.max(2, Math.ceil(2 * R.q.safe(c.b, c.i, c.t - R.q.now))) : 2;
-    for (var k = c.safe, m = 0; k <= 30 && m >= (k === c.safe ? 0 : (k - 1) / 2); k++) {      // from what's safe (at least a minute) to 15, by halves, or as much as there is
+    for (var k = c.safe, m = 0; k <= Math.max(20, c.safe) && m >= (k === c.safe ? 0 : (k - 1) / 2); k++) {      // from what's safe (at least a minute) to 10, by halves, or as much as there is
       m = Math.min(spare, k / 2);
       var p = m < k / 2 ? chance(R.q, m, c, true) : odds[k] != null ? odds[k] : (odds[k] = chance(R.q, m, c, true));
       var cost = (by != null ? 0 : w.home * (spare - m)) + endCost(a, w) + w.early * m + y.cost + lost(c, y, p);
@@ -330,7 +332,7 @@
             seen++;
             var p = chance(q, slack, c, false), y = c.ways[0];
             if (held && p > 0.75) held = false;
-            if (!held && (slack < 0 || (p > w.risky && slack < 30 && !c.missed.last))) continue;
+            if (!held && (slack < 0 || (byTime(p, c.b) > w.risky && slack < 30 && !c.missed.last))) continue;
             var cost = w.change + w.walk * m / w.speed + w.wait * slack + y.cost + lost(c, y, p), rank = cost - (held ? w.stay : 0);
             if (!off || rank < off.rank) off = { cost: cost, rank: rank, sig: y.sig, rides: y.rides, walk: { to: to, m: m }, call: c, way: y, slack: slack, p: p };
           }
