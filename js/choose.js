@@ -8,7 +8,7 @@
  * One more change has to get you there CLEARLY_SOONER than a trip with fewer. The list isn't filled up with
  * trips that get you there MUCH_LATER.
  * Those keep to EXTRA_WALK more walking than the least. The best with a longer walk is added when it gets
- * you there WALK_SOONER than all of them (Wellawatta to Alfred Place: 840 m of walking saves an hour).
+ * you there WALK_SOONER than all of them, or with fewer changes and no later (Wellawatta to Alfred Place: 840 m of walking saves an hour).
  *
  * `how` says how each option does right now:
  *   timed(j)  its best way, { arrive, wait } in minutes from now, or null if it can't all be timed
@@ -18,20 +18,27 @@
 (function (root) {
   'use strict';
   var MP = root.MetroPlanner || (typeof require !== 'undefined' && require('./planner.js'));
-  var MIN_OPTIONS = 3, EXTRA_WALK = 600, EXTRA_CHANGES = 2, CLEARLY_SOONER = 5, WALK_SOONER = 10, MUCH_LATER = 30, COMPARED = 24, PAIRED = 8;
+  var MIN_OPTIONS = 3, EXTRA_WALK = 600, EXTRA_CHANGES = 2, CLEARLY_SOONER = 5, WALK_SOONER = 10, MUCH_LATER = 30, JUST_MADE = 4, COMPARED = 24, PAIRED = 8;
   function usesTuk(j) { return j.legs.some(function (l) { return l.type === 'tuk'; }); }
   function sameRoutes(a, b) { return a.routes.join('>') === b.routes.join('>'); }
   function weighed(j) { return j.off + 0.12 * j.ride; }
   function least(list, f) { return Math.min.apply(null, list.map(f)); }
 
+  // Where to change between the same buses: whichever gets you there soonest, then less walking and less
+  // riding to and fro. Waiting doesn't count here: riding past a stop and back to wait less for the same bus
+  // gains nothing, and neither does a change you'd only just make.
+  function placeCost(how, j) {
+    var w = how.timed(j);
+    return (w ? w.arrive + (w.tight ? JUST_MADE : 0) : how.rate(j)) + j.off / 80 + j.ride / 3000;
+  }
   // The same buses, changing wherever works out best now.
   function bestChanges(net, j, how) {
-    var best = j, score = how.rate(j);
+    var best = j, score = placeCost(how, j);
     for (var round = 0; round < (j.transfers > 1 ? 2 : 1); round++) {
       var before = best;
       for (var k = 0; k < j.transfers; k++) {
         MP.changesOf(net, best, k).forEach(function (c) {
-          var x = MP.changeAt(net, best, k, c), s = how.rate(x) + (x.off - j.off) / 80;   // more walking counts as time
+          var x = MP.changeAt(net, best, k, c), s = placeCost(how, x);
           if (s < score - 0.5) { best = x; score = s; }
         });
       }
@@ -44,11 +51,11 @@
   // so the likeliest few are also tried in pairs.
   function bestPairs(net, j, how) {
     if (j.transfers !== 2) return j;
-    var best = j, score = how.rate(j);
+    var best = j, score = placeCost(how, j);
     MP.changesOf(net, j, 0).forEach(function (c) {
       var half = MP.changeAt(net, j, 0, c);
       MP.changesOf(net, half, 1).forEach(function (d) {
-        var x = MP.changeAt(net, half, 1, d), s = how.rate(x) + (x.off - j.off) / 80;
+        var x = MP.changeAt(net, half, 1, d), s = placeCost(how, x);
         if (s < score - 0.5) { best = x; score = s; }
       });
     });
@@ -94,9 +101,9 @@
     add(live[0]);
     add(live.filter(function (x) { return x.w; }).sort(function (a, b) { return arrive(a) - arrive(b); })[0]);
     add(live.filter(function (x) { return sameRoutes(x.j, walkBest); })[0]);
-    var soonest = least(live.concat({}), arrive);
+    var soonest = least(live.concat({}), arrive), simplest = live.length ? least(live, function (x) { return x.j.transfers; }) : 0;
     var far = worthChanging(once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
-      .filter(function (x) { return x.w && !how.over(x.j) && arrive(x) <= soonest - WALK_SOONER; }))
+      .filter(function (x) { return x.w && !how.over(x.j) && (arrive(x) <= soonest - WALK_SOONER || simplest > x.j.transfers && arrive(x) <= soonest); }))
       .sort(function (a, b) { return a.at - b.at; }).slice(0, 5)
       .map(function (x) { var j = bestChanges(net, x.j, how); return { j: j, w: how.timed(j), at: how.rate(j) }; })
       .sort(function (a, b) { return a.at - b.at; })[0];

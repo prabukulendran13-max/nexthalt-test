@@ -895,7 +895,7 @@
   function rate(j) {
     var w = timed(j);
     var walked = j.off / 160;   // half of its minutes, at 80 m a minute
-    if (w) return w.arrive + w.wait / 2 + walked;
+    if (w) return w.arrive + w.wait / 2 + walked + (w.tight ? 4 : 0);   // a change you may well miss
     var at = 0, waited = 0, onBus = false;
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
@@ -913,21 +913,30 @@
     // Their walks were only estimated: get Google's.
     Promise.all([].concat.apply([], more.map(function (j) {
       return j.legs.filter(function (l) { return l.type === 'walk' && !GR.walkNow(l.from, l.to, 'walk'); }).map(function (l) { return GR.walk(l.from, l.to, 'walk'); });
-    }))).then(function (got) { if (got.some(Boolean) && S.result === r) updateLiveLines(); });
+    }))).then(function (got) {
+      if (!got.some(Boolean) || S.result !== r) return;
+      if (settle(r, true)) needTraffic();   // a longer walk than thought can miss a bus
+      updateLiveLines();
+    });
   }
   function orderOptions(r) { S.order = window.Choose.order(r, how(), journeyOff); S.orderOf = r; }
   // Once buses and traffic are in for a new search, choose and order the options again. After
   // that the list doesn't move under you.
-  function settle(r) {
+  function settle(r, walksIn) {
     if (S.result !== r || S.view !== 'results' || noTimes()) return false;
     // The options chosen can use routes whose traffic and timetable weren't in yet, so once those arrive
-    // it's done again: soon after the search only, and at most four times in all.
+    // it's done again: soon after the search only, and at most six times in all.
     var known = Object.keys(GR._traffic).filter(function (k) { return GR._traffic[k].sec; }).length;
-    if (r.settled && (known === r.settledWith || r.settled >= 4 || Date.now() - r.settledAt > 6000)) return false;
+    if (walksIn) {   // only if a real walk makes one of the options shown miss a bus
+      walksIn = r.settled && r.journeys.some(function (j, i) { var w = timed(j), was = r.arrives[i]; return was != null && (!w || w.arrive > was + 2); });
+      if (!walksIn) return false;
+    }
+    if (r.settled && (known === r.settledWith && !walksIn || r.settled >= 6 || Date.now() - r.settledAt > 6000)) return false;
     r.settled = (r.settled || 0) + 1;
     r.settledWith = known;
     r.settledAt = r.settledAt || Date.now();
     addAlternatives(r); orderOptions(r);
+    r.arrives = r.journeys.map(function (j) { var w = timed(j); return w ? w.arrive : null; });
     S.sel = S.order.length ? S.order[0] : -1;
     refreshMap({ keepView: true });
     return true;

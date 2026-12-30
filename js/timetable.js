@@ -13,7 +13,7 @@
   var TURN = 4 * MIN;            // at least this long at the end of the line before going back
   var STALE = 30 * MIN;          // a trip this overdue, whose bus isn't at its start, is taken as not running
   var VERY_LATE = 90 * MIN;
-  var AHEAD = 3 * 60 * MIN;
+  var AHEAD = 5 * 60 * MIN;
   var got = {};                  // routeId -> { at, day, dirs: { fwd: [{ t, plate }], rev: [...] } }
 
   // Lanka Metro's service day, in Colombo time whatever the phone is set to. Before 3 am it's still yesterday's.

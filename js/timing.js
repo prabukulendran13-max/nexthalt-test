@@ -16,7 +16,7 @@
                              // 1 in 10 by leaving then; with 2 min always, up to 3 in 10
     change: 1,        // at a change, a bus due sooner than this after you arrive isn't counted on
     tight: 3,         // a change with less than this to spare is called tight
-    boardWithin: 150  // how far ahead a bus can be timed at your stop
+    boardWithin: 270  // how far ahead a bus can be timed at your stop (Panadura to Makumbura takes three hours)
   };
 
   // b.spare = how early to be at the first stop for this bus, if it isn't tracked and so is less certain.
