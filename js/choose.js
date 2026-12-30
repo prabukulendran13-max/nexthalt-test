@@ -5,7 +5,8 @@
  * decides which bus you catch), then the list is, without repeats:
  *   the best by rate(), the soonest, the planner's least walking, then the next best with
  *   no more changes, up to MIN_OPTIONS; and last, the planner's trips with a tuk.
- * One more change has to get you there CLEARLY_SOONER than a trip with fewer.
+ * One more change has to get you there CLEARLY_SOONER than a trip with fewer. The list isn't filled up with
+ * trips that get you there MUCH_LATER.
  * Those keep to EXTRA_WALK more walking than the least. The best with a longer walk is added when it gets
  * you there WALK_SOONER than all of them (Wellawatta to Alfred Place: 840 m of walking saves an hour).
  *
@@ -17,7 +18,7 @@
 (function (root) {
   'use strict';
   var MP = root.MetroPlanner || (typeof require !== 'undefined' && require('./planner.js'));
-  var MIN_OPTIONS = 3, EXTRA_WALK = 600, EXTRA_CHANGES = 2, CLEARLY_SOONER = 5, WALK_SOONER = 10, COMPARED = 24, PAIRED = 8;
+  var MIN_OPTIONS = 3, EXTRA_WALK = 600, EXTRA_CHANGES = 2, CLEARLY_SOONER = 5, WALK_SOONER = 10, MUCH_LATER = 30, COMPARED = 24, PAIRED = 8;
   function usesTuk(j) { return j.legs.some(function (l) { return l.type === 'tuk'; }); }
   function sameRoutes(a, b) { return a.routes.join('>') === b.routes.join('>'); }
   function weighed(j) { return j.off + 0.12 * j.ride; }
@@ -82,17 +83,20 @@
       return { j: j, w: how.timed(j), at: how.rate(j) };
     }).sort(function (a, b) { return a.at - b.at; });
     var arrive = function (x) { return x.w ? x.w.arrive : Infinity; };
-    rows = rows.filter(function (x) {
-      return !rows.some(function (y) { return y.j.transfers < x.j.transfers && y.w && arrive(y) <= arrive(x) + CLEARLY_SOONER; });
-    });
+    var worthChanging = function (list) {
+      return list.filter(function (x) {
+        return !list.some(function (y) { return y.j.transfers < x.j.transfers && y.w && arrive(y) <= arrive(x) + CLEARLY_SOONER; });
+      });
+    };
+    rows = worthChanging(rows);
     var live = rows.filter(function (x) { return !how.over(x.j); }), out = [];
     var add = function (x) { if (x && !out.some(function (y) { return sameRoutes(y.j, x.j); })) out.push(x); };
     add(live[0]);
     add(live.filter(function (x) { return x.w; }).sort(function (a, b) { return arrive(a) - arrive(b); })[0]);
     add(live.filter(function (x) { return sameRoutes(x.j, walkBest); })[0]);
     var soonest = least(live.concat({}), arrive);
-    var far = once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
-      .filter(function (x) { return x.w && !how.over(x.j) && arrive(x) <= soonest - WALK_SOONER; })
+    var far = worthChanging(once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
+      .filter(function (x) { return x.w && !how.over(x.j) && arrive(x) <= soonest - WALK_SOONER; }))
       .sort(function (a, b) { return a.at - b.at; }).slice(0, 5)
       .map(function (x) { var j = bestChanges(net, x.j, how); return { j: j, w: how.timed(j), at: how.rate(j) }; })
       .sort(function (a, b) { return a.at - b.at; })[0];
@@ -101,6 +105,7 @@
     // Beside a quick longer walk, only the best with less walking: not more that change more and arrive later.
     live.forEach(function (x) {
       if (far && far.j.transfers < x.j.transfers && arrive(far) <= arrive(x) + CLEARLY_SOONER) return;
+      if (x.w && x.j.transfers >= near.j.transfers && arrive(x) > soonest + MUCH_LATER) return;   // no simpler, and far later
       if (out.length < MIN_OPTIONS && x.j.transfers <= near.j.transfers) add(x);
     });
     // The last bus has gone on all of them: the plainest two, so it's clear which.

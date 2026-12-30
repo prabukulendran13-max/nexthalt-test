@@ -157,11 +157,15 @@
 
   function baseName(name) { return name.replace(/\s+0?\d+$/, '').trim(); }
   // One station per stop as Lanka Metro groups its poles (s.place), so Nugegoda and Nugegoda 2 stay apart.
-  var stations = {};
+  // Two places far apart can share a name: "Nugegoda 2" is a CM09 stop and, 900 m away, a CM03 and CM08 stop.
+  // Each is its own station (their routes tell them apart in the list), not one with a pin between them.
+  var stations = {}, stationOf = {}, SAME_PLACE = 600;
   function placeName(s) { return s.place || baseName(s.name); }
   window.METRO_DATA.stops.forEach(function (s) {
-    var k = placeName(s).toLowerCase();
+    var name = placeName(s).toLowerCase(), k = name, n = 1;
+    while (stations[k] && MP.haversine(stations[k].codes[0], s) > SAME_PLACE) k = name + ' #' + (++n);
     (stations[k] = stations[k] || { key: k, name: placeName(s), codes: [] }).codes.push(s);
+    stationOf[s.id] = k;
   });
   Object.keys(stations).forEach(function (k) {
     var st = stations[k], n = st.codes.length;
@@ -540,7 +544,7 @@
         }, badge(x.route), h('span', { text: t('towards', { to: dirTo(x.route, x.dir) }) }));
       });
     }
-    var st = stations[placeName(s).toLowerCase()];
+    var st = stations[stationOf[id]];
     var node = h('div', { class: 'stop-pop' },
       h('h3', { text: stopName(id) }),
       h('div', { class: 'pop-rows' }, rows(here)),
@@ -912,11 +916,17 @@
     }))).then(function (got) { if (got.some(Boolean) && S.result === r) updateLiveLines(); });
   }
   function orderOptions(r) { S.order = window.Choose.order(r, how(), journeyOff); S.orderOf = r; }
-  // Once buses and traffic are in for a new search, choose and order the options again, one time only:
-  // after that the list doesn't move under you.
+  // Once buses and traffic are in for a new search, choose and order the options again. After
+  // that the list doesn't move under you.
   function settle(r) {
-    if (r.settled || S.result !== r || S.view !== 'results' || noTimes()) return false;
-    r.settled = true;
+    if (S.result !== r || S.view !== 'results' || noTimes()) return false;
+    // The options chosen can use routes whose traffic and timetable weren't in yet, so once those arrive
+    // it's done again: soon after the search only, and at most four times in all.
+    var known = Object.keys(GR._traffic).filter(function (k) { return GR._traffic[k].sec; }).length;
+    if (r.settled && (known === r.settledWith || r.settled >= 4 || Date.now() - r.settledAt > 6000)) return false;
+    r.settled = (r.settled || 0) + 1;
+    r.settledWith = known;
+    r.settledAt = r.settledAt || Date.now();
     addAlternatives(r); orderOptions(r);
     S.sel = S.order.length ? S.order[0] : -1;
     refreshMap({ keepView: true });
@@ -1307,7 +1317,8 @@
     while (h > d[i][0]) i++;
     return d[i - 1][1] + (d[i][1] - d[i - 1][1]) * (h - d[i - 1][0]) / (d[i][0] - d[i - 1][0]);
   }
-  var ROUTE_KMH = { CM01: 19.2, CM02: 20.9, CM03: 24.3, CM04: 22.6, CM05: 21.9, CM08: 24.9 }, ANY_KMH = 21;   // without traffic
+  // Until a route's traffic is in: between its speeds on the afternoon of 30 Dec and the evening of 29 Dec 2026.
+  var ROUTE_KMH = { CM01: 14.6, CM02: 14.1, CM03: 15.9, CM04: 17.2, CM05: 16.4, CM08: 17.5, CM09: 16.6, SPR1: 21 }, ANY_KMH = 16;
 
   function busMins(routeId, dir, from, to) {
     var g = dirGeom(routeId, dir), sec = GR.driveSecs(routeId + ':' + dir, from, to);
@@ -1384,8 +1395,8 @@
         jobs.push(GR.loadTraffic(l.patternKey, dirGeom(k[0], k[1])), TT.load(net.routes[k[0]]));
       });
     });
-    // With no live buses, every route's timetable, to compare the trips by.
-    if (js.length && noBuses() && (live.off || live.count === 0)) window.METRO_DATA.routes.forEach(function (x) { jobs.push(TT.load(x)); });
+    // Every route's timetable, to compare the trips by: buses yet to set off, or all of them if none is live.
+    if (js.length) window.METRO_DATA.routes.forEach(function (x) { jobs.push(TT.load(x)); });
     var had = js.some(function (j) { return j && trafficPending(j); });
     Promise.all(jobs).then(function (got) {
       if (settle(r)) { updateLiveLines(); needTraffic(); }   // the new options may use other routes
