@@ -1,0 +1,358 @@
+/* NextHalt's trip engine. Pure logic: no page, no network calls, no clock of its own.
+ *
+ * Given every bus still to come today, with the time it should pass each stop (board.js), it finds the trips with
+ * the least total cost. Every minute and rupee counts through one set of weights (W), and a change that may be
+ * missed counts as the chance of missing it times what missing it costs. The same cost picks the buses, the place
+ * to change, when to leave and the order of the list, so nothing is chosen by one measure and judged by another.
+ *
+ *   search()  All the trips worth considering. A connection scan, as in published journey planners: walk through
+ *             every "bus calls at stop" from the last to the first. By the time one is reached, everything that
+ *             could happen after it is known, so each decision is made once and is final.
+ *   again()   One trip already on the screen: same stops, its buses chosen afresh, for every first bus it can
+ *             still be done with.
+ *   write()   A trip written out: legs, times, fare, and what happens if a change is missed.
+ *   choose()  The few worth showing, best first, each better than those above it at something you'd feel.
+ *
+ * All times are minutes after midnight (service day, Colombo time). */
+(function (root) {
+  'use strict';
+
+  /* What things are worth, in minutes on a bus. From published studies of what travellers choose (NextHalt-tests/rebuild,
+   * report "choosing"). Moving any one of them across its likely range changes the buses suggested in 1 to 7% of trips. */
+  var W = {
+    ride: 1,
+    wait: 1.5,          // standing at a stop
+    walk: 2,
+    home: 0.5,          // waiting before you set off, wherever you are
+    change: 8,          // the bother of a change, besides its walk and wait
+    late: 2.5,          // each minute later you'd get there if you miss a bus: worse than a wait you planned
+    tuk: 5,             // the bother of finding a tuk
+    rupees: 8,          // Rs 8 = 1 minute
+    speed: 80,          // metres walked a minute
+    risky: 0.4,         // a change more likely than this to be missed isn't planned on (the next bus is)
+    stranded: 30,       // on top of a tuk the rest of the way when there's no bus left
+    maxRides: 4,
+    keep: 4,            // different continuations kept at each point
+    look: 7             // buses ahead considered at each stop
+  };
+
+  function haversine(a, b) {
+    var R = 6371000, k = Math.PI / 180, x = Math.sin((b.lat - a.lat) * k / 2), y = Math.sin((b.lng - a.lng) * k / 2);
+    var h = x * x + Math.cos(a.lat * k) * Math.cos(b.lat * k) * y * y;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  /* ---------- the network ---------- */
+
+  // measure(key), optional: metres along the line at each of its stops. near: metres between stops you can walk between.
+  function network(D, measure) {
+    var stops = {}, lines = {}, at = {}, near = {};
+    D.stops.forEach(function (s) { stops[s.id] = s; at[s.id] = []; });
+    D.routes.forEach(function (r) {
+      Object.keys(r.dirs).forEach(function (k) {
+        var d = r.dirs[k], key = r.id + ':' + k, m = measure && measure(r.id, k);
+        if (!m) { m = [0]; d.m.forEach(function (x) { m.push(m[m.length - 1] + x); }); }
+        lines[key] = { key: key, route: r.id, dir: k, stops: d.stops, at: m, length: m[m.length - 1], fares: d.fares, seq: d.seq, to: d.to };
+        d.stops.forEach(function (id, i) { at[id].push({ key: key, i: i }); });
+      });
+    });
+    D.stops.forEach(function (a) {
+      near[a.id] = [{ id: a.id, m: 0 }];
+      D.stops.forEach(function (b) {
+        if (a === b) return;
+        var m = a.halt && a.halt === b.halt ? 0 : Math.round(haversine(a, b) * 1.3);
+        if (m <= 1000) near[a.id].push({ id: b.id, m: m });
+      });
+    });
+    return { stops: stops, lines: lines, at: at, near: near };
+  }
+  function between(net, a, b) {
+    for (var k = 0, l = net.near[a]; k < l.length; k++) if (l[k].id === b) return l[k].m;
+    return null;
+  }
+
+  function fare(line, i, j) {
+    if (!line.fares) return 0;
+    var a = Math.min(line.seq[i], line.seq[j]), b = Math.max(line.seq[i], line.seq[j]), row = line.fares[a - 1];
+    return row && row[b - a - 1] != null ? row[b - a - 1] : 0;
+  }
+
+  /* ---------- the two ends: a walk, or a tuk to a far stop ---------- */
+
+  function endMin(e, w) { return e.min != null ? e.min : e.m / w.speed; }
+  function endCost(e, w) {
+    return e.mode === 'tuk' ? w.ride * endMin(e, w) + (e.rupees || 0) / w.rupees + w.tuk : w.walk * endMin(e, w);
+  }
+
+  /* ---------- chance ---------- */
+
+  // The chance that a normal variable is above x standard deviations (Abramowitz and Stegun 26.2.17).
+  function above(x) {
+    var z = Math.abs(x), t = 1 / (1 + 0.2316419 * z);
+    var q = 0.3989423 * Math.exp(-z * z / 2) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return x >= 0 ? q : 1 - q;
+  }
+  // You reach a stop with `slack` minutes to spare for a bus due `ahead` minutes from now: the chance it has gone.
+  // The spread of what's to spare grows with the square root of the time ahead (measured, see board.js).
+  function missChance(slack, ahead) { return above(slack / (1.05 * Math.sqrt(Math.max(1, ahead)))); }
+  // ... or it never comes at all (bus.ghost, the chance of that).
+  function gone(bus, p) { return bus.ghost ? 1 - (1 - p) * (1 - bus.ghost) : p; }
+  function chance(q, slack, call, first) { return gone(call.b, (q.miss || missChance)(slack, call.t - q.now, call.b, call.i, first)); }
+
+  /* ---------- the search ----------
+   * buses: [{ id, key, from, t: [minutes at each stop], ghost }], stops before `from` are past.
+   * q: { now, access: [{ id, m, min, mode, rupees }], egress: [same], home(stop) -> { min, rupees } by tuk,
+   *      miss(slack, ahead, bus, stop number, first) -> chance, aboard: { bus: id, i: the next stop's number } }.
+   *
+   *   leave(bus, stop)  the best ways on from there: go to the destination, or walk to a stop and take another bus
+   *   ride(bus, stop)   the best ways if you get on there: ride to any later stop, pay the fare, then leave()
+   * Up to W.keep ways are kept at each point, one per sequence of routes, so that alternatives survive. */
+
+  // Only the calls you could really be there for: a first pass forwards finds the soonest you could be at each stop.
+  function reachable(net, events, q, w) {
+    var soon = {}, on = {}, out = [], n, k, near, t;
+    if (q.aboard) on[q.aboard.bus] = true;
+    q.access.forEach(function (a) { t = q.now + endMin(a, w); if (soon[a.id] == null || t < soon[a.id]) soon[a.id] = t; });
+    for (n = events.length - 1; n >= 0; n--) {
+      var e = events[n], stop = net.lines[e.b.key].stops[e.i], aboard = on[e.b.id];
+      e.get = soon[stop] != null && soon[stop] <= e.t;      // you could get on here
+      if (!aboard && !e.get) continue;
+      on[e.b.id] = true;
+      e.off = !!aboard;                                     // you could be on it, and get off here
+      out.push(e);
+      if (!aboard) continue;
+      near = net.near[stop];
+      for (k = 0; k < near.length; k++) { t = e.t + near[k].m / w.speed; if (soon[near[k].id] == null || t < soon[near[k].id]) soon[near[k].id] = t; }
+    }
+    return out.reverse();
+  }
+
+  // If you just miss the bus at time t: the best of the buses after it (list is latest first, `from` = the next one),
+  // or a tuk if there's none. last = no bus after it, by any route.
+  function afterMiss(list, from, t, tuk, w) {
+    var m = { cost: w.stranded + tuk.min + tuk.rupees / w.rupees, last: true };
+    for (var k = from, x = 0; k >= 0 && x < w.look; k--, x++) {
+      var c = list[k], cost = w.late * (c.t - t) + c.ways[0].cost;
+      if (m.last || cost < m.next) { m.last = false; m.next = cost; m.call = c; }
+    }
+    if (m.call) m.cost = Math.min(m.cost, m.next);
+    return m;
+  }
+
+  function search(net, buses, q, w) {
+    w = Object.assign({}, W, w || {});
+    var end = q.now + (q.horizon || 300), events = [], egress = {}, calls = {}, me = null;
+    q.egress.forEach(function (e) { var c = endCost(e, w); if (!egress[e.id] || c < egress[e.id].cost) egress[e.id] = { cost: c, end: e }; });
+    buses.forEach(function (b) {
+      b._leave = [];
+      if (q.aboard && b.id === q.aboard.bus) me = b;
+      for (var i = b.from; i < b.t.length; i++) if (b.t[i] >= q.now - 0.001 && b.t[i] <= end) events.push({ t: b.t[i], b: b, i: i });
+    });
+    events.sort(function (x, y) { return y.t - x.t || y.i - x.i; });
+    events = reachable(net, events, q, w);
+
+    function keep(list, x) {
+      for (var k = 0; k < list.length; k++) if (list[k].sig === x.sig) { if (x.cost < list[k].cost) list[k] = x; return; }
+      list.push(x);
+    }
+    function trim(list) {
+      list.sort(function (a, b) { return a.cost - b.cost; });
+      if (list.length > w.keep) list.length = w.keep;
+      return list;
+    }
+    // The buses calling at a stop from `ready` on: the ways to take one of them, risk included.
+    // Never the same route twice in one trip, in either direction: that's riding past, or back again.
+    function catching(stop, ready, b, base, out, walk) {
+      var list = calls[stop], route = net.lines[b.key].route;
+      if (!list) return;
+      for (var k = list.length - 1, seen = 0; k >= 0 && seen < w.look; k--) {
+        var c = list[k], slack = c.t - ready;
+        if (slack < 0 || net.lines[c.b.key].route === route) continue;
+        seen++;
+        var p = chance(q, slack, c, false);
+        if (p > w.risky && slack < 30) continue;
+        for (var n = 0; n < c.ways.length; n++) {
+          var y = c.ways[n];
+          if (y.rides >= w.maxRides || y.on[route]) continue;
+          keep(out, { cost: base + w.wait * slack + (1 - p) * y.cost + p * c.missed.cost, sig: y.sig, rides: y.rides, on: y.on,
+            walk: walk, call: c, way: y, slack: slack, p: p });
+        }
+      }
+    }
+    function riding(b, i, t, on) {                            // the best ways if you're on b as it leaves stop i at t (on: already, fare paid)
+      var ways = [], line = net.lines[b.key];
+      for (var j = i + 1; j < b.t.length; j++) {
+        if (!b._leave[j]) continue;
+        var cost = w.ride * (b.t[j] - t) + (on ? 0 : fare(line, i, j) / w.rupees);
+        for (var k = 0; k < b._leave[j].length; k++) {
+          var x = b._leave[j][k];
+          keep(ways, { cost: cost + x.cost, sig: b.key + (x.sig ? '>' + x.sig : ''), rides: x.rides + 1, on: x.on, b: b, i: i, j: j, off: x });
+        }
+      }
+      trim(ways);
+      ways.forEach(function (y) { y.on = Object.assign({}, y.on); y.on[line.route] = true; });
+      return ways;
+    }
+
+    events.forEach(function (e) {
+      var b = e.b, i = e.i, stop = net.lines[b.key].stops[i], out = [], k;
+      if (e.off) {                                            // get off here
+        if (egress[stop]) out.push({ cost: egress[stop].cost, sig: '', rides: 0, on: {}, walk: { to: null, end: egress[stop].end } });
+        for (k = 0; k < net.near[stop].length; k++) {
+          var n = net.near[stop][k], min = n.m / w.speed;
+          catching(n.id, e.t + min, b, w.change + w.walk * min, out, { to: n.id, m: n.m });
+        }
+        if (out.length) b._leave[i] = trim(out);
+      }
+      if (!e.get) return;                                     // get on here
+      var ways = riding(b, i, e.t);
+      if (!ways.length) return;
+      var list = calls[stop] || (calls[stop] = []);
+      list.push({ t: e.t, b: b, i: i, ways: ways, missed: afterMiss(list, list.length - 1, e.t, q.home(stop), w) });
+    });
+
+    var R = { net: net, buses: buses, q: q, w: w, calls: calls, trips: [] };
+    if (me) {                                                 // already on a bus
+      riding(me, q.aboard.i - 1, q.now, true).forEach(function (y) {
+        y.aboard = true;
+        R.trips.push({ cost: y.cost, leave: q.now, early: 0, p: 0, access: null, call: { t: q.now, b: me, i: y.i, ways: [y], missed: null }, way: y, sig: y.sig });
+      });
+    }
+    // Setting off: every bus you could get to, and how early to be there for it.
+    q.access.forEach(function (a) { (calls[a.id] || []).forEach(function (c) { c.ways.forEach(function (y) { var x = setOff(R, a, c, y); if (x) R.trips.push(x); }); }); });
+    R.trips.sort(function (x, y) { return x.cost - y.cost; });
+    return R;
+  }
+
+  // Being m minutes early costs waiting, and saves the chance of missing it. Take the cheapest m.
+  function setOff(R, a, c, y) {
+    var w = R.w, min = endMin(a, w), spare = c.t - R.q.now - min, best = null;
+    if (spare < 0) return null;
+    for (var m = Math.min(spare, 1); m <= Math.min(spare, 15) + 0.001; m += 0.5) {
+      var p = chance(R.q, m, c, true);
+      var cost = w.home * (spare - m) + endCost(a, w) + w.wait * m + (1 - p) * y.cost + p * c.missed.cost;
+      if (!best || cost < best.cost) best = { cost: cost, m: m, p: p };
+    }
+    return { cost: best.cost, leave: c.t - min - best.m, early: best.m, p: best.p, access: a, call: c, way: y, sig: y.sig };
+  }
+
+  /* ---------- the same trip, its buses chosen again ----------
+   * shape: { access, legs: [{ key, i, j }], egress }, from write(). on: the bus you're on, for the first of the legs.
+   * One trip for each first bus, soonest first. What missing a bus would mean comes from the search, by any route. */
+  function again(R, shape, on) {
+    var net = R.net, q = R.q, w = R.w, L = shape.legs, next = null;
+    for (var n = L.length - 1; n >= 0; n--) {
+      var s = L[n], line = net.lines[s.key], stop = line.stops[s.i], list = [], all = R.calls[stop] || [];
+      R.buses.forEach(function (b) {
+        var mine = n === 0 && on;
+        if (b.key !== s.key || b.t[s.j] == null || (mine ? b.id !== on : s.i < b.from || b.t[s.i] == null || b.t[s.i] < q.now)) return;
+        var off = null, arr = b.t[s.j];
+        if (!next) off = { cost: endCost(shape.egress, w), sig: '', rides: 0, walk: { to: null, end: shape.egress } };
+        else {
+          var to = net.lines[L[n + 1].key].stops[L[n + 1].i], m = between(net, line.stops[s.j], to) || 0, ready = arr + m / w.speed;
+          for (var k = 0, seen = 0; k < next.length && seen < w.look; k++) {
+            var c = next[k], slack = c.t - ready;
+            if (slack < 0) continue;
+            seen++;
+            var p = chance(q, slack, c, false), y = c.ways[0];
+            if (p > w.risky && slack < 30) continue;
+            var cost = w.change + w.walk * m / w.speed + w.wait * slack + (1 - p) * y.cost + p * c.missed.cost;
+            if (!off || cost < off.cost) off = { cost: cost, sig: y.sig, rides: y.rides, walk: { to: to, m: m }, call: c, way: y, slack: slack, p: p };
+          }
+        }
+        if (!off) return;
+        var t = mine ? q.now : b.t[s.i], f = 0;
+        while (f < all.length && all[f].t > t) f++;            // latest first: the calls after this one
+        list.push({ t: t, b: b, i: s.i, missed: mine ? null : afterMiss(all, f - 1, t, q.home(stop), w),
+          ways: [{ cost: w.ride * (arr - t) + (mine ? 0 : fare(line, s.i, s.j) / w.rupees) + off.cost, sig: s.key + (off.sig ? '>' + off.sig : ''), rides: off.rides + 1,
+            b: b, i: s.i, j: s.j, off: off, aboard: !!mine }] });
+      });
+      next = list.sort(function (a, b) { return a.t - b.t; });
+      if (!next.length) return [];
+    }
+    return next.map(function (c) {
+      var y = c.ways[0];
+      return on ? { cost: y.cost, leave: q.now, early: 0, p: 0, access: null, call: c, way: y, sig: y.sig } : setOff(R, shape.access, c, y);
+    }).filter(Boolean);
+  }
+
+  /* ---------- a trip written out ---------- */
+
+  function follow(net, call, way, w, legs, changes) {
+    var line = net.lines[way.b.key], off = way.off, arr = way.b.t[way.j], i = Math.max(0, way.i);
+    legs.push({ type: 'bus', bus: way.b, key: way.b.key, route: line.route, dir: line.dir, i: i, j: way.j, board: line.stops[i], alight: line.stops[way.j],
+      dep: way.aboard ? null : way.b.t[way.i], arr: arr, fare: way.aboard ? 0 : fare(line, way.i, way.j), on: !!way.aboard });
+    if (off.walk.to == null) { endLeg(off.walk.end, line.stops[way.j], null, arr, w, legs); return; }
+    if (off.walk.m > 0) legs.push({ type: 'walk', from: line.stops[way.j], to: off.walk.to, m: off.walk.m, min: off.walk.m / w.speed, dep: arr, arr: arr + off.walk.m / w.speed });
+    changes.push({ after: legs.length, stop: off.walk.to, slack: off.slack, p: off.p, call: off.call });
+    follow(net, off.call, off.way, w, legs, changes);
+  }
+  // A walk or tuk between a place and a stop; none when the place is the stop.
+  function endLeg(e, from, to, dep, w, legs) {
+    if (!(e.m > 0) && !(e.min > 0)) return;
+    legs.push({ type: e.mode === 'tuk' ? 'tuk' : 'walk', from: from, to: to, m: e.m, min: endMin(e, w), rupees: e.rupees || 0, dep: dep, arr: dep + endMin(e, w), end: e });
+  }
+
+  function write(R, x) {
+    var net = R.net, w = R.w, legs = [], changes = [];
+    if (x.access) endLeg(x.access, null, x.access.id, x.leave, w, legs);
+    follow(net, x.call, x.way, w, legs, changes);
+    var last = legs[legs.length - 1], buses = legs.filter(function (l) { return l.type === 'bus'; }), off = x.way.off;
+    while (off.way) off = off.way.off;
+    function sum(type, what) { return legs.reduce(function (a, l) { return a + (l.type === type ? l[what] : 0); }, 0); }
+    var trip = { sig: x.sig, cost: x.cost, leave: x.leave, early: x.early, firstMiss: x.p, arrive: last.arr, legs: legs, changes: buses.length - 1,
+      walkM: sum('walk', 'm'), fare: sum('bus', 'fare'), tukM: sum('tuk', 'm'), tukFare: sum('tuk', 'rupees'),
+      waitMin: x.early + changes.reduce(function (a, c) { return a + c.slack; }, 0), first: x.call.b,
+      shape: { access: x.access, legs: buses.map(function (l) { return { key: l.key, i: l.i, j: l.j }; }), egress: off.walk.end } };
+    // The chance that every bus is caught, and what happens if a change is missed: when you'd get there by the best way on from there.
+    trip.sure = changes.reduce(function (a, c) { return a * (1 - c.p); }, 1 - x.p);
+    trip.risks = changes.map(function (c) {
+      var m = c.call.missed, r = { leg: c.after, stop: c.stop, slack: c.slack, p: c.p, route: net.lines[c.call.b.key].route, last: m.last };
+      if (m.call) { var l2 = []; follow(net, m.call, m.call.ways[0], w, l2, []); r.arrive = l2[l2.length - 1].arr; r.next = { route: net.lines[m.call.b.key].route, t: m.call.t, bus: m.call.b }; }
+      return r;
+    });
+    return trip;
+  }
+
+  /* ---------- the few worth showing ----------
+   * The best trip by cost. Then, for each thing people weigh differently (arriving sooner, fewer changes, less walking, a
+   * lower price, a safer change), the best of the trips that beat the first at it by an amount you'd feel. So there are no
+   * near-copies, and every line after the first can say why it's there. */
+  var LEVEL = 3,          // costs this close count as the same: times are no surer than that
+    WORTH = 30,           // no trip that costs this much more than the best
+    FAR = 500;            // but if the best walks further than this, one that walks less is always shown: for some that's a limit
+  function money(t) { return t.fare + t.tukFare; }
+  function risk(t) { return t.risks.reduce(function (a, r) { return Math.max(a, r.p); }, 0); }
+  var TASTES = [          // of: smaller is better; felt: the difference you'd notice
+    { what: 'sooner', of: function (t) { return t.arrive; }, felt: 5 },
+    { what: 'changes', of: function (t) { return t.changes; }, felt: 1 },
+    { what: 'walk', of: function (t) { return t.walkM; }, felt: 300 },
+    { what: 'cheaper', of: money, felt: 50 },
+    { what: 'safer', of: risk, felt: 0.2 }
+  ];
+
+  function choose(R, most) {
+    var seen = {}, all = [], out = [];
+    // One for each set of buses, its best departure and places to change; cheapest first.
+    R.trips.forEach(function (x) { if (!seen[x.sig]) { seen[x.sig] = true; all.push(write(R, x)); } });
+    if (!all.length) return out;
+    // Of those level with the best: the one that arrives soonest, then the cheaper.
+    var top = all.filter(function (t) { return t.cost <= all[0].cost + LEVEL; }).sort(function (a, b) { return Math.round(a.arrive - b.arrive) || money(a) - money(b) || a.cost - b.cost; })[0];
+    top.why = []; out.push(top);
+    TASTES.forEach(function (k) {
+      var t = all.filter(function (x) { return k.of(top) - k.of(x) >= k.felt && (x.cost <= top.cost + WORTH || (k.what === 'walk' && top.walkM > FAR)); })[0];
+      if (!t) return;
+      if (out.indexOf(t) < 0) { if (out.length >= (most || 4)) return; t.why = []; out.push(t); }
+      t.why.push({ what: k.what, by: k.of(top) - k.of(t) });
+    });
+    // For those who want to compare: the next best that aren't one of these with an extra bus put in.
+    out.rest = all.filter(function (t) {
+      return out.indexOf(t) < 0 && t.cost <= top.cost + 90 && !out.some(function (o) { return o.sig.split('>').every(function (l) { return t.sig.split('>').indexOf(l) >= 0; }); });
+    }).slice(0, 3);
+    return out;
+  }
+
+  var api = { W: W, network: network, search: search, again: again, write: write, choose: choose, risk: risk, fare: fare, between: between, missChance: missChance, haversine: haversine, above: above, endCost: endCost };
+  root.Engine = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

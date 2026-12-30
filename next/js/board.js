@@ -1,0 +1,89 @@
+/* The predicted timetable: every bus still to come today, and when it should pass each stop. Made from where the
+ * buses are now and the day's departure times; every number comes from predict.js. Pure logic, no clock of its own.
+ *
+ *   On the road.   Where it was last seen, plus the time buses take from there.
+ *   Yet to leave.  Buses fill the departure TIMES in order. The timetable names a bus for each, but when one is
+ *                  missing the names shift (judged by name 1 in 10 looked 13 minutes early on 30 Dec 2026; judged by
+ *                  time, none), so a departure is followed by its time and the bus is whichever will run it.
+ *
+ * A bus keeps the same id from before it leaves until it arrives ("CM03:fwd@1054": the 17:34 from the first stop),
+ * so a trip on the screen can follow it. Times are minutes after midnight, in Colombo. */
+(function (root) {
+  'use strict';
+  var MIN = 60000, END = 120;            // this close to the last stop, a bus is there
+
+  function make(net, P) {
+    var N = P.numbers;
+    function wide(L, m) { return Math.sqrt(L[0] * L[0] + L[1] * L[1] * Math.max(0, m)); }
+
+    /* x: { now, day (both ms), starts: { key: [{ t (ms), plate }] }, traffic: { key: [seconds per equal section] },
+     *      live: [{ reg, key, along, atStart, t (ms, when it was there), still (minutes) }] or null when there are no live buses } */
+    function build(x) {
+      var hour = (x.now - x.day) / 3600000, now = (x.now - x.day) / MIN, traffic = x.traffic || {}, out = [], prof = {};
+      var live = x.live || [], road = live.filter(function (b) { return !b.atStart; });
+      var on = x.live ? P.match(road.map(function (b) { return { key: b.key, along: b.along, plate: b.reg, b: b }; }), x.starts, x.now, hour, traffic) : [];
+      var pace = P.pace(on, hour, traffic), scale = P.scale(hour, traffic);
+      function run(key, from, to, at) { return P.minutes({ key: key, from: from, to: to, hour: at, pace: pace, live: traffic, scale: scale }).mid; }
+      // Minutes from the first stop to each stop, for a bus leaving about then (worked out once per quarter of an hour).
+      function profile(key, leaves) {
+        var q = Math.max(0, Math.round((leaves - now) / 15)), k = key + q, L = net.lines[key], p = pace, by = scale, here = traffic;
+        // The traffic now says less and less about later. From 45 minutes on: the usual bus times for that hour, slower or
+        // faster by as much as buses are running now, fading to no difference two hours from now.
+        if (q > 2) { p = pace * scale; p += (1 - p) * Math.min(1, (q * 15 - 30) / 90); by = 1; here = null; }
+        return prof[k] || (prof[k] = L.at.map(function (m, i) { return i ? N.start + P.minutes({ key: key, from: 0, to: m, hour: hour + q / 4, pace: p, live: here, scale: by }).mid : 0; }));
+      }
+
+      // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each.
+      function from(key, along, seen) {
+        var at = net.lines[key].at, i = 0;
+        while (i < at.length && at[i] < along - 40) i++;
+        return { from: i, seen: seen, t: at.map(function (m, n) { return n < i ? null : Math.max(now - 0.5, seen + run(key, along, Math.max(along, m), hour)); }) };
+      }
+
+      // On the road.
+      var gone = {}, coming = {}, waiting = {};
+      live.forEach(function (b) { if (b.atStart) (waiting[b.key] = waiting[b.key] || []).push(b.reg); });
+      on.forEach(function (o) {
+        var b = o.b, L = net.lines[b.key], seen = (b.t - x.day) / MIN, left = L.length - b.along;
+        if (o.start) (gone[b.key] = gone[b.key] || []).push(o.start);
+        coming[b.reg] = { route: L.route, key: b.key, min: left < END ? -(b.still || 0) : seen - now + run(b.key, b.along, L.length - END / 2, hour) };
+        if (left < END) return;                                                    // it has arrived
+        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, timed: !!traffic[b.key], ghost: 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
+      });
+
+      // Yet to leave. With no live buses, those that should be out already as well.
+      Object.keys(net.lines).forEach(function (key) {
+        var L = net.lines[key], c = {};
+        if (!x.live) return (x.starts[key] || []).forEach(function (s) {
+          var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, Math.max(now, leaves)), from = 0;
+          if (leaves + m[m.length - 1] < now) return;
+          while (leaves + m[from] < now) from++;
+          out.push({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, due: (s.t - x.day) / MIN, how: 'timetable', ghost: N.miss.never, t: m.map(function (r) { return leaves + r; }) });
+        });
+        Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
+        P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {
+          var leaves = now + s.leaves, m = profile(key, leaves);
+          out.push({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, ghost: 1 - s.chance, t: m.map(function (r) { return leaves + r; }) });
+        });
+      });
+      out.pace = pace; out.now = now; out.blind = !x.live; out.at = from;
+      return out;
+    }
+    function id(key, start, day) { return key + '@' + Math.round((start.t - day) / MIN); }
+
+    // The chance a bus has gone when you reach its stop with `slack` minutes to spare. first: you get there on foot, so only the
+    // bus can be off its time; at a change both can. Never coming at all is counted apart (bus.ghost).
+    function miss(slack, ahead, bus, i, first) {
+      var r = N.range, sd;
+      if (first) sd = (bus.live ? wide(bus.timed ? r.live.early : r.usual.early, ahead) : wide(bus.timed ? r.notLeftLive.early : r.notLeftUsual.early, bus.t[i] - bus.t[0])) / 1.2816;
+      else sd = wide(bus.live ? N.miss.going : N.miss.notLeft, Math.max(1, ahead)) * (bus.timed ? 1 : N.miss.usual);
+      if (bus.how === 'timetable') sd *= 1.2;             // no live buses at all: about that much wider
+      return root.Engine.above(slack / Math.max(0.4, sd));
+    }
+    return { build: build, miss: miss };
+  }
+
+  var api = { make: make };
+  root.Board = api;
+  if (typeof module !== 'undefined' && module.exports) { root.Engine = root.Engine || require('./engine.js'); module.exports = api; }
+})(typeof window !== 'undefined' ? window : globalThis);
