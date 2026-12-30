@@ -950,6 +950,8 @@
   function renew() {
     var r = S.result, now = Date.now();
     if (!r || underWay() || now - renewing < 60000) return false;
+    var shown = S.view === 'detail' ? r.all[S.sel] : null;
+    if (shown && shown.gone && shown.moved && r.now - shown.moved.at < 10) return false;                   // the last bus has just gone: you may be on it
     var trips = r.all.filter(function (o) { return !o.direct && !o.extra; });
     var blind = r.madeBlind && live.buses && live.lastGood > r.madeAt;         // the live buses came just after
     if (!blind && r.madeOn === TT.dayStart(now) && !(r.when && r.ahead < 0) && !(trips.length && trips.every(function (o) { return o.gone; }))) return false;
@@ -1149,11 +1151,21 @@
     else renderHome();
   }
   var drawn = '';
+  // The screen for where you are. Should one trip ever fail to show, you get the list back with a word about it, never an empty page.
+  function drawSafe() {
+    try { draw(); } catch (e) {
+      console.error(e);
+      track('draw-error', { view: S.view, what: String(e && e.message).slice(0, 80) });
+      body.textContent = '';
+      if (S.view === 'detail' && S.result) { S.view = 'results'; S.depLeg = null; toast(t('toast.showFailed'), 6000); draw(); }
+      else if (S.view !== 'home') { S.view = 'home'; S.result = null; S.sel = -1; S.stop = null; toast(t('toast.showFailed'), 6000); draw(); }
+    }
+  }
   function renderPanel() {
     body.textContent = '';
     syncCompact();
     syncWhen();
-    draw();
+    drawSafe();
     stayAwake(me.on && S.view === 'detail');
     document.documentElement.setAttribute('data-view', S.view);
     // On a new screen a screen reader starts at its heading, not on nothing.
@@ -1503,8 +1515,8 @@
 
   // A first bus that may not come, or that you'd have to run for.
   function doubtText(o) {
-    var d = o.doubt, then = d.last ? t(dayKey(d.unseen ? 'warn.ifnotLost' : 'warn.lost')) : d.arrive != null ? t(d.unseen ? 'warn.ifnot' : 'warn.missed', { time: clock(d.arrive) }) : '';
-    return [d.unseen ? mayNot(d, firstBus(o).routeId, o.dep) : S.result.when ? t('warn.soon', { wait: whole(mins(Math.max(1, d.spare))) }) : t('warn.rush', { wait: whole(mins(Math.max(1, d.spare))) }), then].filter(Boolean).join(' ');
+    var d = o.doubt, leg = o.waiting != null ? o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting] : firstBus(o), then = d.last ? t(dayKey(d.unseen ? 'warn.ifnotLost' : 'warn.lost')) : d.arrive != null ? t(d.unseen ? 'warn.ifnot' : 'warn.missed', { time: clock(d.arrive) }) : '';
+    return [d.unseen ? mayNot(d, leg.routeId, leg.dep) : S.result.when ? t('warn.soon', { wait: whole(mins(Math.max(1, d.spare))) }) : t('warn.rush', { wait: whole(mins(Math.max(1, d.spare))) }), then].filter(Boolean).join(' ');
   }
 
   // Why the bus isn't the one shown before.
@@ -1732,7 +1744,7 @@
       var on = o.legs.filter(function (l) { return l.on; })[0], left = Math.max(0, on.arr - Math.floor(S.result.now));
       var past = (S.me[legKey(o.legs.indexOf(on))] || {}).past;
       main = t(past ? 'ride.past' : 'go.off', { stop: stopName(on.alight) }); side = past ? '' : left < 1 ? t('time.now') : t('time.in', { time: whole(mins(left)) });
-    } else if (o.waiting != null) {
+    } else if (o.waiting != null && !o.gone) {
       var nx = o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting];
       main = t('go.next', { route: nx.routeId, stop: stopName(nx.board) }); side = soon(nx.dep);
     } else if (o.going || o.overdue) {
@@ -1874,7 +1886,7 @@
     var r = leg.risk;
     if (!r.tight) return [h('div', { class: 'st-sub', text: t(same ? 'step.waitSame' : 'step.wait', { time: mins(leg.wait) }) }), h('div', { class: 'tight' }, icon('warning'), h('span', { text: riskText(leg) }))];
     return h('div', { class: 'tight' }, icon('warning'), h('div', null, h('b', { text: t(same ? 'step.tightSame' : 'step.tight', { time: whole(mins(Math.max(1, leg.wait))) }) }), ' ',
-      r.last ? t(dayKey('warn.lost')) : r.arrive != null ? t('step.missed', { route: r.next.route, dep: clock(r.next.dep), time: clock(r.arrive) }) : ''));
+      r.last ? t(dayKey('warn.lost')) : r.arrive != null && !r.next ? t('warn.missed', { time: clock(r.arrive) }) : r.arrive != null ? t('step.missed', { route: r.next.route, dep: clock(r.next.dep), time: clock(r.arrive) }) : ''));
   }
 
   // Where this bus is, in minutes and stops; or that it hasn't set off, and what its time goes by.
@@ -2634,7 +2646,7 @@
         }
         return;
       }
-      if (!idle) { if (s.t && me.fix.t - s.t > 60000) s.gap = true; s.t = me.fix.t; }          // more than a minute without a location
+      if (!idle) { if (s.t && me.fix.t - s.t > 60000) s.gap = true; else if (s.gap && a != null && s.a0 != null && a > s.a0 + 5 && a < R.alightAt - 60) s.gap = false; s.a0 = a; s.t = me.fix.t; }          // more than a minute without a location
       if (a != null) { s.along = Math.max(s.along, a); s.offAt = null; }
       else if (!idle) s.offAt = s.offAt || me.fix.t;
       // A tracked bus right where you are is the one you're on: ring it on the map.

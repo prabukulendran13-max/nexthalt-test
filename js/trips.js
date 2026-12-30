@@ -469,7 +469,7 @@
         // These buses are over for today. The next way worth offering that isn't on the list takes its place; only if there's none is it over.
         var shown = res.all.filter(function (y) { return y !== o && !y.gone && y.kind === o.kind; }).map(function (y) { return y.sig; });
         var other = E.choose(R, 4).filter(function (t) { return shown.indexOf(t.sig) < 0; })[0];
-        if (!other) { o.gone = true; o.later = []; o.last = false; o.doubt = null; return; }
+        if (!other) { o.gone = true; o.later = []; o.last = false; o.doubt = null; if (keep.moved) o.moved = keep.moved; o.pick = null; return; }
         var shape = other.shape;
         list = E.again(R, shape); x = list.filter(function (a) { return a.call.b === other.first; })[0] || list[0];
         keep.moved = { why: 'over', route: o.routes[0], at: w.now }; keep.kinds = []; keep.pick = null;
@@ -521,7 +521,7 @@
       var moved = x ? o.waiting === at.leg && o.moved && w.now - o.moved.at <= 10 ? o.moved : null
         : next.dep == null || (list[0] && Math.abs(list[0].call.t - next.dep) < 5) ? null : { why: coming ? 'late' : next.dep > w.now + 1 ? 'off' : w.blind ? 'past' : 'gone', route: next.routeId, dep: next.dep, bus: next.bus, at: w.now };
       x = x || list[0];
-      if (!x) { o.gone = true; return; }
+      if (!x) { if (!o.gone) o.moved = moved; o.gone = true; o.doubt = null; return; }
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(next)) });
       Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: r.v.doubt && (here.min || r.v.doubt.unseen) ? r.v.doubt : null });
     }

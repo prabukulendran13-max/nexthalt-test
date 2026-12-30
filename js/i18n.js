@@ -14,6 +14,7 @@
   var D = {};
 
   D.en = {
+    "toast.showFailed": "Couldn't show that one. Try another.",
     "warn.overdue": "Due {time}. We can't see it without live buses, so give it a few more minutes.",
     "trip.noBack": "The last way back leaves at {time}, before you get there.",
     "about.not": "CM06 isn't running. The Christmas Express, SPR1, is only for the season.",
@@ -414,6 +415,7 @@
   };
 
   D.si = {
+    "toast.showFailed": "එය පෙන්විය නොහැකි විය. වෙනත් එකක් උත්සාහ කරන්න.",
     "warn.overdue": "{time} ට පැමිණිය යුතුය. සජීවී බස් නොමැතිව අපට එය නොපෙනේ, තව මිනිත්තු කිහිපයක් රැඳී සිටින්න.",
     "trip.noBack": "ආපසු එන අවසන් ක්‍රමය {time} ට පිටත් වේ, ඔබ ළඟා වීමට පෙර.",
     "about.not": "CM06 ධාවනය නොවේ. නත්තල් සීඝ්‍රගාමී SPR1 මෙම සමයට පමණි.",
@@ -823,6 +825,7 @@
   };
 
   D.ta = {
+    "toast.showFailed": "அதைக் காட்ட முடியவில்லை. வேறொன்றை முயலுங்கள்.",
     "warn.overdue": "{time}க்கு வர வேண்டியது. நேரலை இல்லாமல் அது எங்களுக்குத் தெரியாது; இன்னும் சில நிமிடங்கள் காத்திருங்கள்.",
     "trip.noBack": "திரும்பும் கடைசி வழி {time}க்குப் புறப்படுகிறது, நீங்கள் சேரும் முன்.",
     "about.not": "CM06 இயங்கவில்லை. கிறிஸ்துமஸ் எக்ஸ்பிரஸ் SPR1 இந்தப் பருவத்திற்கு மட்டும்.",
