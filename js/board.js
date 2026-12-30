@@ -75,12 +75,12 @@
           var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, leaves), from = 0;
           if (leaves + m[m.length - 1] < now) return;
           while (leaves + m[from] < now) from++;
-          out.push(Object.assign({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', t: m.map(function (r) { return leaves + r; }) }, doubt(s, N.miss.never)));
+          out.push(Object.assign({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', t: m.map(function (r, i) { return i ? leaves + r : (s.t - x.day) / MIN; }) }, doubt(s, N.miss.never)));
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {
           var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), m = profile(key, leaves);
-          out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r) { return leaves + r; }) }, doubt(s.start, 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));
+          out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r, i) { return i || s.due <= 0 || leaves > now + s.due + N.leaves + 0.1 ? leaves + r : now + s.due; }) }, doubt(s.start, 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));
         });
       });
       out.pace = pace; out.now = now; out.blind = !x.live; out.at = from;
@@ -98,7 +98,7 @@
     function miss(slack, ahead, bus, i, first) {
       var r = N.range, sd;
       if (first) sd = (bus.live ? wide(bus.timed ? r.live.early : r.usual.early, ahead) : wide(bus.timed ? r.notLeftLive.early : r.notLeftUsual.early, bus.t[i] - bus.t[0])) / 1.2816;
-      else sd = wide(bus.live ? N.miss.going : N.miss.notLeft, Math.max(1, ahead)) * (bus.timed ? 1 : N.miss.usual);
+      else sd = wide(bus.live ? N.miss.going : N.miss.notLeft, bus.live ? Math.max(1, ahead) : Math.max(1, Math.min(45, ahead))) * (bus.timed ? 1 : N.miss.usual);
       if (bus.how === 'timetable') sd *= 1.2;             // no live buses at all: about that much wider
       return root.Engine.above(slack / Math.max(0.4, sd));
     }
@@ -107,7 +107,8 @@
     // be long. Beyond that the time to leave moves later as the bus gets nearer.
     function safe(bus, i, ahead) {
       if (bus.due != null && i === 0) return Math.min(TOP, Math.max(2, bus.t[0] - (bus.due - 1)));      // it can leave from a minute before its time
-      return Math.max(2.5, Math.min(TOP, 2.2 * Math.sqrt(over(bus, i, ahead)) - 1.3 + anyMinute(bus, i, ahead)));
+      var fresh = !bus.live && i > 0 && bus.t[i] - bus.t[0] < 6 ? 1 : 0;                    // just after the first stop: it may have left a minute early as well
+      return Math.max(2.5, Math.min(TOP, 2.2 * Math.sqrt(over(bus, i, ahead)) - 1.3 + fresh + anyMinute(bus, i, ahead)));
     }
     function over(bus, i, ahead) { return Math.max(0, bus.live ? ahead : Math.max(3, bus.t[i] - bus.t[0])); }     // minutes of driving in which it can gain time
     // A bus still standing at its first stop past its time can set off any minute, so it can be that much sooner everywhere.

@@ -809,3 +809,58 @@ h2:focus { outline: 0; }
 .footnote.hint { padding-bottom: 0; }
 .saved-item.own .saved-open { cursor: default; }
 .saved-item.own .saved-ends { gap: 10px; }
+
+/* ---------- round 2: fewer things, one answer ---------- */
+/* Three shapes, three jobs: a plate is a bus, a 10 px corner is something you press, a 16 px corner is a panel. No pills. */
+.chip-btn, .day-chip, .kind span, .menu-langs button, .lang-btn { border-radius: var(--r-ctl); }
+.trip-bar .btn, .trip-bar .acts .chip-btn, .hour-grid button, .min-row button, .st-others, .st-more { border-radius: var(--r-ctl); }
+/* Four sizes for words: 14 small print, 16 to read, 21 a heading, 28 the one time to act on. */
+body, .st-time, .th-r2, .th-later, .st-others, .more-ways, .menu-item, .menu-langs button, .chip-btn, .day-chip, .btn, .hour, .hour-grid button, .min-row button, .stop-list button, .me-card, .th-main > .st-line, .lh-title, .modal-body h3 { font-size: 16px; }
+.fine, .credit, .me-card .me-acc, .free-sub, .lang-code, .progress .note, .badge { font-size: 14px; }
+.modal-head h2, .when-go b { font-size: 21px; }
+.badge.lg { font-size: 16px; }
+.badge.sm { font-size: 12px; }
+/* the header: the logo, then the two boxes */
+.search-top { margin-bottom: 10px; }
+/* the lines, as on the board of the bus */
+.route-item { padding: 9px 8px 9px 16px; }
+.lead-note:empty { display: none; }
+.lead-note.maker { margin: 20px 16px 8px; }
+.maker .links { display: flex; gap: 20px; margin-top: 2px; }
+.maker .text-link { min-height: 44px; font-size: 14px; }
+/* suggestions: the mark, without a circle round it */
+.sug-ico, .sug.active .sug-ico, .sug:hover .sug-ico { width: 24px; height: 24px; background: none; }
+.sug-ico.me { background: none; color: #1a73e8; }
+.sug-ico .ms { font-size: 22px; }
+.sug-sub { gap: 4px; }
+/* the list: the first way is the answer */
+.opt[aria-current="true"]::before { content: none; }
+.list-head { justify-content: flex-start; }
+.opt.best { padding-top: 14px; padding-bottom: 15px; }
+.opt.best .opt-r1 b { font-size: clamp(21px, 7.2vw, 28px); letter-spacing: -.01em; }
+.opt.best .badge { height: auto; padding: 1px clamp(6px, 2.2vw, 9px); font-size: clamp(14px, 4.6vw, 18px); line-height: 1.55; }
+.opt-r3 .src { margin-right: 6px; }
+/* a trip: the number to look for up the road */
+.st.next .st-line .badge { height: auto; padding: 1px clamp(6px, 2.2vw, 9px); font-size: clamp(14px, 4.6vw, 18px); line-height: 1.55; vertical-align: 0; }
+.st.next .st-what, .st.next .st-time { line-height: 32px; }
+.st.next .st-rail::before { top: 9px; }
+.st.next .st-rail::after { top: 17px; }
+.trip-bar .start { font-size: 16px; }
+/* a stop */
+.sl-last { align-self: baseline; font-size: 14px; color: var(--slate); }
+.sl-next { align-items: baseline; }
+.sl-time b { white-space: nowrap; }
+.sl-time:first-child b { font-size: 21px; }
+@media (min-width: 761px) { .opt.best .badge, .st.next .st-line .badge { padding: 1px 9px; font-size: 18px; } .opt.best .opt-r1 b { font-size: 28px; } .opt[aria-current="true"] { background: var(--canvas); } }
+/* About */
+#about .modal-body h3 { margin: 18px 0 2px; }
+#about .modal-body p { margin: 0 0 8px; }
+#about .chip-btn { margin: 12px 0 14px; }
+/* saved trips are on the start page and in the menu: no third way to them */
+.saved-btn { display: none; }
+
+/* one way only: the next buses of it */
+.laters { padding: 0 16px 6px; }
+.later-row { display: flex; gap: 12px; align-items: baseline; width: 100%; min-height: 44px; padding: 6px 0; background: none; border: 0; border-top: 1px solid var(--line); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.later-row span { color: var(--slate); min-width: 64px; }
+.th-day { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

@@ -110,7 +110,7 @@
       var out = [];
       D.stops.forEach(function (s) {
         if (MP.haversine(p, s) > WALK) return;
-        var m = walkTo(p, s, back);
+        var m = MP.haversine(p, s) <= 50 ? 0 : walkTo(p, s, back);        // within 50 m you're at it
         if (m <= WALK) out.push({ id: s.id, m: m });
       });
       if (!tuk) return out;
@@ -140,7 +140,7 @@
     }
     function ask(to, w, access, egress, extra) {
       var s = span(w);
-      return Object.assign({ now: s.now, horizon: s.horizon, full: s.full, by: null, miss: w.ahead > 0 ? function (slack, ahead, b, i, first) { return board.miss(slack, 45, b, i, first); } : board.miss, spread: function (b, i) { return board.spread(b, i, w.now); }, safe: board.safe, need: board.need, access: access, egress: egress,
+      return Object.assign({ now: s.now, horizon: s.horizon, full: s.full, by: null, miss: board.miss, spread: function (b, i) { return board.spread(b, i, w.now); }, safe: board.safe, need: board.need, access: access, egress: egress,
         home: function (id) { var t = tukFor(km(net.stops[id], to) * 1000); return { min: t.min, rupees: t.rupees }; } }, extra);
     }
     // Every trip there is, without a tuk (R) and with one (T). Nothing in those hours: looks at the whole day before saying so.
@@ -278,7 +278,8 @@
 
     // First by the usual bus times for every road alike. Then with the real walks of the way found and live traffic on its roads,
     // and on those only, so that the same question on the same facts gives the same answer, whatever was looked up before.
-    async function plan(from, to, when) {
+    // how.quiet: no questions to Google, for something only mentioned in passing.
+    async function plan(from, to, when, how) {
       var stop = Date.now() + 4500, asked = {}, roads = {}, s, jobs, k = 0, then = when || null;
       if (then && then.by && then.min < 180) then = { day: then.day - TT.DAY, min: then.min + 1440, by: true };          // by half past midnight: that's still the evening before
       // Traffic now says nothing about a trip more than an hour off.
@@ -287,6 +288,7 @@
       function look(quick) { return solve(from, to, world(null, roads, then), quick, then); }
       function need() {                                             // what the trips found still guess at
         var out = [];
+        if (how && how.quiet) return out;
         function walk(a, b, mode) {
           var id = [a.lat, a.lng, b.lat, b.lng, mode].join();
           if (GR.walkNow(a, b, mode) || asked[id]) return;
@@ -336,7 +338,7 @@
       add(s.R, s.bus, 'bus');
       if (s.walk != null) {
         var best = res.all[0], w = walkView(s.walk, from, to, res.ahead > 0 ? res.start : Math.max(res.start, last.now), s.R.q.by);
-        if (s.walk > WALK) { if (!best || (then ? w.mins + 5 <= best.mins : w.arrive + 5 <= best.arrive)) res.stroll = w.mins; }       // over the limit: only mentioned
+        if (s.walk > WALK) { if (!best || (over === 'late' || (then ? w.mins + 5 <= best.mins : w.arrive + 5 <= best.arrive))) res.stroll = w.mins; }       // over the limit: only mentioned
         else if (!best || 2 * s.walk / E.W.speed <= best.trip.cost) res.all.unshift(w); else res.all.push(w);
       }
       add(s.T, s.tuk, 'tuk');
