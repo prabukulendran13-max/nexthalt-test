@@ -83,17 +83,20 @@
       return { j: j, w: how.timed(j), at: how.rate(j) };
     }).sort(function (a, b) { return a.at - b.at; });
     var arrive = function (x) { return x.w ? x.w.arrive : Infinity; };
-    rows = rows.filter(function (x) {
-      return !rows.some(function (y) { return y.j.transfers < x.j.transfers && y.w && arrive(y) <= arrive(x) + CLEARLY_SOONER; });
-    });
+    var worthChanging = function (list) {
+      return list.filter(function (x) {
+        return !list.some(function (y) { return y.j.transfers < x.j.transfers && y.w && arrive(y) <= arrive(x) + CLEARLY_SOONER; });
+      });
+    };
+    rows = worthChanging(rows);
     var live = rows.filter(function (x) { return !how.over(x.j); }), out = [];
     var add = function (x) { if (x && !out.some(function (y) { return sameRoutes(y.j, x.j); })) out.push(x); };
     add(live[0]);
     add(live.filter(function (x) { return x.w; }).sort(function (a, b) { return arrive(a) - arrive(b); })[0]);
     add(live.filter(function (x) { return sameRoutes(x.j, walkBest); })[0]);
     var soonest = least(live.concat({}), arrive);
-    var far = once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
-      .filter(function (x) { return x.w && !how.over(x.j) && arrive(x) <= soonest - WALK_SOONER; })
+    var far = worthChanging(once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
+      .filter(function (x) { return x.w && !how.over(x.j) && arrive(x) <= soonest - WALK_SOONER; }))
       .sort(function (a, b) { return a.at - b.at; }).slice(0, 5)
       .map(function (x) { var j = bestChanges(net, x.j, how); return { j: j, w: how.timed(j), at: how.rate(j) }; })
       .sort(function (a, b) { return a.at - b.at; })[0];
