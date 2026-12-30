@@ -107,6 +107,23 @@
       }
       return m;
     }
+    // The same to each of the places `at` (in order along the road) in one pass, instead of from the start again for each.
+    function usualTo(key, from, at, hour) {
+      var u = T.usual && T.usual[key];
+      if (!u) return at.map(function (to) { return Math.max(0, to - from) / 1000 * N.kmMins; });
+      var H = T.usual.hours, n = u[0].length, w = roads[key].L / n, m = 0, out = [], k = 0;
+      while (k < at.length && at[k] <= from) { out.push(0); k++; }
+      for (var s = Math.max(0, Math.floor(from / w)); s < n && k < at.length; s++) {
+        var h = hour + m / 60, i = 1, f, a = Math.max(from, s * w), sec;
+        while (i < H.length - 1 && h > H[i]) i++;
+        f = H.length > 1 ? Math.max(0, Math.min(1, (h - H[i - 1]) / (H[i] - H[i - 1]))) : 0;
+        sec = u[i - 1][s] * (1 - f) + (H.length > 1 ? u[i][s] * f : 0);
+        for (; k < at.length && at[k] <= (s + 1) * w; k++) out.push(m + sec * (at[k] - a) / w / 60);
+        m += sec * ((s + 1) * w - a) / w / 60;
+      }
+      while (out.length < at.length) out.push(m);
+      return out;
+    }
     function read(live, key) { return !!(live && live[key] && roads[key]); }
     // Google minutes now for each usual bus minute, on the roads with a live reading: puts the other roads on the same scale.
     function scale(hour, live) {
@@ -137,7 +154,7 @@
       return Z.length ? (middle(Z) * W + p0 * N.pull) / (W + N.pull) : p0;
     }
 
-    // Which start is each bus on the road running? buses: [{ key, along, plate }], starts: { key: [{ t (ms), plate }] }.
+    // Which start is each bus on the road running? buses: [{ key, along, plate, t: when it was there (ms), now if left out }], starts: { key: [{ t (ms), plate }] }.
     // Returns copies with .start (or null) and .since. The pace is found on the way: guess, pair, correct, pair again.
     function match(buses, starts, now, hour, live) {
       var by = scale(hour, live), p0 = usualPace(live), out = buses.map(function (b) {
@@ -150,9 +167,9 @@
         Object.keys(starts).forEach(function (key) {
           var B = out.filter(function (b) { return b.key === key && b.run != null; });
           if (!B.length) return;
-          B.forEach(function (b) { b.start = null; b.since = null; b.left = now - b.run * level * MIN; b.soft = 1 + b.run / 15; });
+          B.forEach(function (b) { b.start = null; b.since = null; b.left = (b.t != null ? b.t : now) - b.run * level * MIN; b.soft = 1 + b.run / 15; });
           B.sort(function (a, b) { return a.left - b.left; });
-          pair(starts[key].filter(function (s) { return s.t > B[0].left - 45 * MIN && s.t < now; }), B, N.leaves).forEach(function (p) { p[1].start = p[0]; p[1].since = (now - p[0].t) / MIN; });
+          pair(starts[key].filter(function (s) { return s.t > B[0].left - 45 * MIN && s.t < now; }), B, N.leaves).forEach(function (p) { p[1].start = p[0]; p[1].since = ((p[1].t != null ? p[1].t : now) - p[0].t) / MIN; });
         });
         var Z = out.filter(function (b) { return b.start && b.run > 10; }).map(function (b) { return [(b.since - N.leaves) / b.run, b.run]; });
         if (Z.length < 5) break;
@@ -169,6 +186,12 @@
       if (q.leaves != null) { R = here ? N.range.notLeftLive : N.range.notLeftUsual; run = q.to > q.from ? run : 0; }
       var mid = wait + run;
       return { mid: mid, early: Math.max(0, mid - wide(R.early, run)), late: mid + wide(R.late, run), pace: p, live: here };
+    }
+
+    // minutes().mid from one place to each of several, in order along the road. Same numbers, a tenth of the work.
+    function along(q) {
+      if (read(q.live, q.key)) return q.at.map(function (to) { return minutes({ key: q.key, from: q.from, to: Math.max(q.from, to), hour: q.hour, now: q.now, pace: q.pace, live: q.live, scale: q.scale }).mid; });
+      return usualTo(q.key, q.from, q.at, q.hour).map(function (m) { return q.pace * (m * q.scale); });
     }
 
     // The next buses to leave a first stop, in order. starts: [{ t, plate }] for this direction, sorted.
@@ -208,7 +231,7 @@
       return notLeft ? N.miss.never + (1 - N.miss.never) * p : Math.max(0.01, p);
     }
 
-    return { minutes: minutes, pace: pace, match: match, starts: nextStarts, missed: missed, usual: usual, scale: scale, stops: stops, numbers: N, roads: roads };
+    return { minutes: minutes, along: along, pace: pace, match: match, starts: nextStarts, missed: missed, usual: usual, scale: scale, stops: stops, numbers: N, roads: roads };
   }
 
   var api = { make: make, drive: drive, NUMBERS: NUMBERS };

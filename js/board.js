@@ -12,7 +12,9 @@
   'use strict';
   var MIN = 60000, END = 120;            // this close to the last stop, a bus is there
   var TOP = 10;                          // the most minutes early we'd ask anyone to be
-  var LOOSE = 0.15;                      // chance a trip isn't run when no bus has been put on it yet (30-31 Dec 2026: 1 in 7 never got one)
+  var FINAL = 0.2;                       // chance that a line's last departure of the day isn't run (30 Dec 2026: 4 of 16 weren't, of the others 1 in 12)
+  // Chance a departure isn't run when no bus has been put on it yet, by its minute of the day: of 1,564 on settled days this many never got one.
+  function unset(min) { return min < 1020 ? 0.03 : min < 1110 ? 0.1 : min < 1200 ? 0.32 : 0.48; }
 
   function make(net, P) {
     var N = P.numbers;
@@ -21,20 +23,22 @@
     /* x: { now, day (both ms), starts: { key: [{ t (ms), plate }] }, traffic: { key: [seconds per equal section] },
      *      usual: { key: true } for lines whose departure times are a usual day's, not today's,
      *      loose: { key: true } for lines whose buses for that day aren't settled yet (some of those trips won't run),
-     *      live: [{ reg, key, along, atStart, t (ms, when it was there), still (minutes) }] or null when there are no live buses } */
+     *      live: [{ reg, key, along, atStart, t (ms, when it was there), still (minutes), stuck (minutes in one spot part-way) }] or null when there are no live buses } */
     function build(x) {
       var hour = (x.now - x.day) / 3600000, now = (x.now - x.day) / MIN, traffic = x.traffic || {}, out = [], prof = {};
       var live = x.live || [], road = live.filter(function (b) { return !b.atStart; });
-      var on = x.live ? P.match(road.map(function (b) { return { key: b.key, along: b.along, plate: b.reg, b: b }; }), x.starts, x.now, hour, traffic) : [];
+      var on = x.live ? P.match(road.map(function (b) { return { key: b.key, along: b.along, plate: b.reg, t: b.t, b: b }; }), x.starts, x.now, hour, traffic) : [];
       var pace = P.pace(on, hour, traffic), scale = P.scale(hour, traffic);
       function run(key, from, to, at) { return P.minutes({ key: key, from: from, to: to, hour: at, pace: pace, live: traffic, scale: scale }).mid; }
       // Minutes from the first stop to each stop, for a bus leaving about then (worked out once per quarter of an hour).
       function profile(key, leaves) {
         var q = Math.round((leaves - now) / 15), k = key + q, L = net.lines[key], p = pace, by = scale, here = traffic;
-        // The traffic now says less and less about later. From 45 minutes on: the usual bus times for that hour, slower or
-        // faster by as much as buses are running now, fading to no difference two hours from now.
-        if (q > 2) { p = pace * scale; p += (1 - p) * Math.min(1, (q * 15 - 30) / 90); by = 1; here = null; }
-        return prof[k] || (prof[k] = L.at.map(function (m, i) { return i ? P.minutes({ key: key, from: 0, to: m, hour: hour + q / 4, now: hour, pace: p, live: here, scale: by }).mid : 0; }));
+        // The traffic and pace of now say less and less about later.
+        // Handed over bit by bit: up to 30 minutes ahead all of what's known now, at two hours all of what's usual.
+        var f = Math.max(0, Math.min(1, (q * 15 - 30) / 90)), what = { key: key, from: 0, at: L.at, hour: hour + q / 4, now: hour };
+        if (prof[k]) return prof[k];
+        var a = f < 1 ? P.along(Object.assign({ pace: p, live: here, scale: by }, what)) : null, b = f > 0 ? P.along(Object.assign({ pace: 1, live: null, scale: 1 }, what)) : null;
+        return prof[k] = L.at.map(function (m, i) { return i ? (a ? a[i] * (1 - f) : 0) + (b ? b[i] * f : 0) : 0; });
       }
 
       // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each. Until it has passed a stop
@@ -42,7 +46,8 @@
       function from(key, along, seen) {
         var at = net.lines[key].at, i = 0;
         while (i < at.length && at[i] < along - 40) i++;
-        return { from: i, seen: seen, t: at.map(function (m, n) { return n < i ? null : Math.max(now + 0.05, seen + run(key, along, Math.max(along, m), hour)); }) };
+        var ride = P.along({ key: key, from: along, at: at, hour: hour, pace: pace, live: traffic, scale: scale });
+        return { from: i, seen: seen, t: at.map(function (m, n) { return n < i ? null : Math.max(now + 0.05, seen + ride[n]); }) };
       }
 
       // On the road.
@@ -52,28 +57,38 @@
         var b = o.b, L = net.lines[b.key], seen = (b.t - x.day) / MIN, left = L.length - b.along;
         if (o.start) (gone[b.key] = gone[b.key] || []).push(o.start);
         coming[b.reg] = { route: L.route, key: b.key, min: left < END ? -(b.still || 0) : seen - now + run(b.key, b.along, L.length - END / 2, hour) };
-        if (left < END) return;                                                    // it has arrived
-        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
+        if (left < END || stuck(b.stuck) === 1) return;                            // it has arrived; or it's parked
+        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: stuck(b.stuck), why: stuck(b.stuck) ? 'stuck' : null, stuck: b.stuck || 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
       });
 
       // Yet to leave. With no live buses, those that should be out already as well.
       Object.keys(net.lines).forEach(function (key) {
-        var L = net.lines[key], c = {};
+        var L = net.lines[key], c = {}, all = x.starts[key] || [], end = all[all.length - 1];
+        // Why a departure may not run, and the chance of it.
+        function doubt(s, ghost) {
+          var free = x.loose && x.loose[key] ? unset((s.t - x.day) / MIN) : 0, out = { ghost: ghost };
+          if (s === end && FINAL > out.ghost) out = { ghost: FINAL, why: 'final' };
+          if (free > out.ghost) out = { ghost: free, why: 'loose' };
+          return out;
+        }
         if (!x.live) return (x.starts[key] || []).forEach(function (s) {
           var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, leaves), from = 0;
           if (leaves + m[m.length - 1] < now) return;
           while (leaves + m[from] < now) from++;
-          out.push({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', ghost: x.loose && x.loose[key] ? LOOSE : N.miss.never, t: m.map(function (r) { return leaves + r; }) });
+          out.push(Object.assign({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', t: m.map(function (r) { return leaves + r; }) }, doubt(s, N.miss.never)));
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {
           var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), m = profile(key, leaves);
-          out.push({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, ghost: 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance), t: m.map(function (r) { return leaves + r; }) });
+          out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r) { return leaves + r; }) }, doubt(s.start, 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));
         });
       });
       out.pace = pace; out.now = now; out.blind = !x.live; out.at = from;
       return out;
     }
+    // The chance that a bus which has stood `m` minutes in one spot part-way won't come: of 9 that had stood 8 minutes, away from the ends of the line,
+    // 6 went on, mostly within 2 more (29-30 Dec 2026). After half an hour it's parked.
+    function stuck(m) { return !m || m < 8 ? 0 : m >= 30 ? 1 : Math.min(0.9, 0.25 + (m - 8) * 0.05); }
     // A bus still standing at its first stop `over` minutes after its time: how much longer it typically stays (120 departures, 29-30 Dec 2026).
     function still(over) { return over < 1 ? 0 : over < 7 ? 2 : over < 12 ? 4 : 8; }
     function id(key, start, day) { return key + '@' + Math.round((start.t - day) / MIN); }

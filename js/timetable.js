@@ -74,5 +74,8 @@
   // Has Lanka Metro answered about that day at all?
   function known(routeId, days) { var g = got[key(routeId, days)]; return !!(g && g.at); }
 
-  window.Timetable = { load: load, starts: starts, loose: loose, known: known, dayStart: dayStart, dayName: dayName, DAY: DAY };
+  // When that answer came: a later one may hold other times.
+  function read(routeId, days) { var g = got[key(routeId, days)]; return g && g.at || 0; }
+
+  window.Timetable = { read: read, load: load, starts: starts, loose: loose, known: known, dayStart: dayStart, dayName: dayName, DAY: DAY };
 })();

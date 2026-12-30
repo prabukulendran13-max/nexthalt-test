@@ -15,6 +15,17 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "ride.past": "You've passed {stop}. Get off at the next stop",
+    "ride.fromHere": "Find the way from here",
+    "warn.final": "The {time} {route} is the last of the day, and the last one doesn't always run.",
+    "warn.loose": "Lanka Metro hasn't confirmed the {time} {route} yet, so it may not run.",
+    "live.stuck": "Standing {stops} away for {time}",
+    "warn.stuck": "The {route} hasn't moved for {time} and may not come.",
+    "live.lost": "Last seen {time} ago, {stops} away. Due {when}",
+    "live.lostNear": "Last seen {time} ago, close by. Due {when}",
+    "note.checking": "Checking where the buses are now.",
+    "note.lost": "No word from the buses for {time}. Times go on from where they were.",
+    "toast.oldLocation": "Couldn't find where you are now. This starts from where you were at {time}.",
     "dead.unlisted": "Lanka Metro lists no {routes} buses for {day}, and this trip needs one.",
     "toast.changed": "Those times have changed. Here are the trips now.",
     "over.soonest": "The soonest arrives {time}.",
@@ -377,6 +388,17 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "ride.past": "ඔබ {stop} පසු කර ඇත. ඊළඟ නැවතුමෙන් බසින්න",
+    "ride.fromHere": "මෙතැන් සිට මග සොයන්න",
+    "warn.final": "{time} {route} දවසේ අවසන් බසයයි. අවසන් බසය සැමවිටම ධාවනය නොවේ.",
+    "warn.loose": "ලංකා මෙට්‍රෝ {time} {route} බසය තවම තහවුරු කර නැත, එබැවින් එය ධාවනය නොවිය හැක.",
+    "live.stuck": "{stops} දුරින් {time}ක් තිස්සේ නවතා ඇත",
+    "warn.stuck": "{route} බසය {time}ක් තිස්සේ ගමන් කර නැත, නොපැමිණිය හැක.",
+    "live.lost": "අවසන් වරට දුටුවේ {time}කට පෙර, {stops} දුරින්. පැමිණීම {when}",
+    "live.lostNear": "අවසන් වරට දුටුවේ {time}කට පෙර, ළඟින්. පැමිණීම {when}",
+    "note.checking": "බස් දැන් සිටින තැන් බලමින්.",
+    "note.lost": "{time}ක් තිස්සේ බස්වලින් තොරතුරු නැත. වේලාවන් ඒවා සිටි තැන අනුවයි.",
+    "toast.oldLocation": "ඔබ දැන් සිටින තැන සොයාගත නොහැකි විය. මෙය ආරම්භ වන්නේ {time} ට ඔබ සිටි තැනිනි.",
     "dead.unlisted": "{day} සඳහා ලංකා මෙට්‍රෝ {routes} බස් ලැයිස්තුගත කර නැත. මෙම ගමනට එය අවශ්‍යයි.",
     "toast.changed": "එම වේලාවන් වෙනස් වී ඇත. දැන් ඇති ගමන් මේවා.",
     "over.soonest": "ඉක්මනින්ම ළඟා වන්නේ {time} ට.",
@@ -748,6 +770,17 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "ride.past": "{stop} ஐத் தாண்டிவிட்டீர்கள். அடுத்த நிறுத்தத்தில் இறங்குங்கள்",
+    "ride.fromHere": "இங்கிருந்து வழியைக் காண்க",
+    "warn.final": "{time} {route} அன்றைய கடைசிப் பேருந்து. கடைசிப் பேருந்து எப்போதும் இயங்குவதில்லை.",
+    "warn.loose": "லங்கா மெட்ரோ {time} {route} ஐ இன்னும் உறுதிப்படுத்தவில்லை, அது இயங்காமல் போகலாம்.",
+    "live.stuck": "{stops} தொலைவில் {time} ஆக நிற்கிறது",
+    "warn.stuck": "{route} {time} ஆக நகரவில்லை, வராமல் போகலாம்.",
+    "live.lost": "கடைசியாகக் கண்டது {time} முன், {stops} தொலைவில். வருகை {when}",
+    "live.lostNear": "கடைசியாகக் கண்டது {time} முன், அருகில். வருகை {when}",
+    "note.checking": "பேருந்துகள் இப்போது எங்கே என்று பார்க்கிறது.",
+    "note.lost": "{time} ஆகப் பேருந்துகளிடமிருந்து தகவல் இல்லை. நேரங்கள் அவை இருந்த இடத்தின்படி.",
+    "toast.oldLocation": "நீங்கள் இப்போது இருக்கும் இடத்தைக் கண்டறிய முடியவில்லை. {time}க்கு நீங்கள் இருந்த இடத்திலிருந்து தொடங்குகிறது.",
     "dead.unlisted": "{day}: லங்கா மெட்ரோ {routes} பேருந்துகள் எதையும் பட்டியலிடவில்லை. இந்தப் பயணத்திற்கு அது தேவை.",
     "toast.changed": "அந்த நேரங்கள் மாறிவிட்டன. இப்போதுள்ள பயணங்கள் இவை.",
     "over.soonest": "மிக விரைவாக {time}க்குச் சேரும்.",

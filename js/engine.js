@@ -50,13 +50,14 @@
 
   // measure(key), optional: metres along the line at each of its stops. near: metres between stops you can walk between.
   function network(D, measure) {
-    var stops = {}, lines = {}, at = {}, near = {};
+    var stops = {}, lines = {}, at = {}, near = {}, count = 0;
     D.stops.forEach(function (s) { stops[s.id] = s; at[s.id] = []; });
-    D.routes.forEach(function (r) {
+    D.routes.forEach(function (r, bit) {
       Object.keys(r.dirs).forEach(function (k) {
         var d = r.dirs[k], key = r.id + ':' + k, m = measure && measure(r.id, k);
         if (!m) { m = [0]; d.m.forEach(function (x) { m.push(m[m.length - 1] + x); }); }
-        lines[key] = { key: key, route: r.id, dir: k, stops: d.stops, at: m, length: m[m.length - 1], fares: d.fares, seq: d.seq, to: d.to };
+        var l = lines[key] = { key: key, route: r.id, dir: k, stops: d.stops, at: m, length: m[m.length - 1], fares: d.fares, seq: d.seq, to: d.to, no: count++, bit: 1 << bit };
+        l.price = d.stops.map(function (x, i) { return d.stops.map(function (y, j) { return j > i ? fare(l, i, j) : 0; }); });
         d.stops.forEach(function (id, i) { at[id].push({ key: key, i: i }); });
       });
     });
@@ -68,7 +69,7 @@
         if (m <= 1000) near[a.id].push({ id: b.id, m: m });
       });
     });
-    return { stops: stops, lines: lines, at: at, near: near };
+    return { stops: stops, lines: lines, at: at, near: near, sigs: [''], next: new Map() };
   }
   function between(net, a, b) {
     for (var k = 0, l = net.near[a]; k < l.length; k++) if (l[k].id === b) return l[k].m;
@@ -121,12 +122,10 @@
     if (q.aboard) on[q.aboard.bus] = true;
     q.access.forEach(function (a) { t = q.now + endMin(a, w); if (soon[a.id] == null || t < soon[a.id]) soon[a.id] = t; });
     for (n = events.length - 1; n >= 0; n--) {
-      var e = events[n], stop = net.lines[e.b.key].stops[e.i], aboard = on[e.b.id];
-      e.get = soon[stop] != null && soon[stop] <= e.t;      // you could get on here
-      if (!aboard && !e.get) continue;
+      var e = events[n], stop = e.stop, aboard = on[e.b.id], get = soon[stop] != null && soon[stop] <= e.t;
+      if (!aboard && !get) continue;
       on[e.b.id] = true;
-      e.off = !!aboard;                                     // you could be on it, and get off here
-      out.push(e);
+      out.push({ t: e.t, b: e.b, i: e.i, line: e.line, stop: stop, get: get, off: !!aboard });     // get: you could get on here. off: you could be on it, and get off
       if (!aboard) continue;
       near = net.near[stop];
       for (k = 0; k < near.length; k++) { t = e.t + near[k].m / w.speed; if (soon[near[k].id] == null || t < soon[near[k].id]) soon[near[k].id] = t; }
@@ -136,8 +135,8 @@
 
   // If you just miss the bus at time t: the best of the buses after it (list is latest first, `from` = the next one),
   // or a tuk if there's none. last = no bus after it, by any route.
-  function afterMiss(list, from, t, tuk, w) {
-    var m = { cost: w.stranded + tuk.min + tuk.rupees / w.rupees, last: true };
+  function afterMiss(list, from, t, home, w) {
+    var m = { cost: home, last: true };
     for (var k = from, x = 0; k >= 0 && x < w.look; k--, x++) {
       var c = list[k], cost = w.late * (c.t - t) + c.ways[0].cost;
       if (m.last || cost < m.next) { m.last = false; m.next = cost; m.call = c; }
@@ -146,91 +145,122 @@
     return m;
   }
 
+  // A sequence of lines as a number, so that two are compared at once. 0 is "you're there".
+  function sigOf(net, line, rest) {
+    var k = rest * 64 + line.no, n = net.next.get(k);
+    if (n == null) { net.next.set(k, n = net.sigs.length); net.sigs.push(line.key + (rest ? '>' + net.sigs[rest] : '')); }
+    return n;
+  }
+
+  // Every call of every bus, the last first: once for each timetable.
+  var CALLS = new WeakMap();
+  function callsOf(net, buses) {
+    var all = CALLS.get(buses);
+    if (all && all.of === buses.length) return all;
+    all = [];
+    buses.forEach(function (b) { var l = net.lines[b.key]; for (var i = b.from; i < b.t.length; i++) all.push({ t: b.t[i], b: b, i: i, line: l, stop: l.stops[i] }); });
+    all.sort(function (x, y) { return y.t - x.t || y.i - x.i; });
+    all.of = buses.length;
+    CALLS.set(buses, all);
+    return all;
+  }
+
+  // What the chance p of missing a bus costs. Never less than nothing: if a tuk home, or the bus after it, comes out cheaper than this way,
+  // that doesn't make a likely miss a good thing. (It did, and sent people off hours early onto two-minute changes.)
+  function lost(call, way, p) { return p * Math.max(0, call.missed.cost - way.cost); }
+
   var READY = new WeakMap();   // a question's events, for asking it again with other weights
 
   function search(net, buses, q, w) {
     w = Object.assign({}, W, w || {});
-    var end = q.now + (q.horizon || 300), kept = READY.get(q), events = kept && kept.of === buses ? kept.events : null, egress = {}, calls = {}, me = null;
-    q.egress.forEach(function (e) { var c = endCost(e, w); if (!egress[e.id] || c < egress[e.id].cost) egress[e.id] = { cost: c, end: e }; });
+    var end = q.now + (q.horizon || 300), kept = READY.get(q), egress = {}, calls = {}, me = null;
+    q.egress.forEach(function (e) { var c = endCost(e, w); if (!egress[e.id] || c < egress[e.id].cost) egress[e.id] = { cost: c, end: e, min: endMin(e, w) }; });
     buses.forEach(function (b) {
       b._leave = [];
       if (q.aboard && b.id === q.aboard.bus) me = b;
     });
-    if (!events) {                                            // the same for every weighting of the same question
-      events = [];
-      buses.forEach(function (b) { for (var i = b.from; i < b.t.length; i++) if (b.t[i] >= q.now - 0.001 && b.t[i] <= end) events.push({ t: b.t[i], b: b, i: i }); });
-      events.sort(function (x, y) { return y.t - x.t || y.i - x.i; });
-      events = reachable(net, events, q, w);
-      READY.set(q, { of: buses, events: events });
+    if (!kept || kept.of !== buses) {                         // the same for every weighting of the same question
+      kept = { of: buses, home: {}, events: reachable(net, callsOf(net, buses).filter(function (e) { return e.t >= q.now - 0.001 && e.t <= end; }), q, w) };
+      READY.set(q, kept);
+    }
+    var events = kept.events, homes = {};
+    function home(stop) {                                     // by tuk from there: what it comes to when there's no bus left
+      if (homes[stop] == null) { var h = kept.home[stop] || (kept.home[stop] = q.home(stop)); homes[stop] = w.stranded + h.min + h.rupees / w.rupees; }
+      return homes[stop];
     }
 
-    function keep(list, x) {
-      for (var k = 0; k < list.length; k++) if (list[k].sig === x.sig) { if (x.cost < list[k].cost) list[k] = x; return; }
-      list.push(x);
+    // A list holds the w.keep cheapest ways, cheapest first, one for each sequence of lines.
+    function room(list, id, cost) {                           // would a way at this cost get in?
+      var n = list.length;
+      if (n === w.keep && cost >= list[n - 1].cost) return false;
+      for (var k = 0; k < n; k++) if (list[k].id === id) return cost < list[k].cost;
+      return true;
     }
-    function trim(list) {
-      list.sort(function (a, b) { return a.cost - b.cost; });
-      if (list.length > w.keep) list.length = w.keep;
-      return list;
+    function keep(list, x) {
+      var k = 0, n = list.length;
+      while (k < n && list[k].id !== x.id) k++;
+      if (k === n && n === w.keep) k--;
+      for (; k > 0 && list[k - 1].cost > x.cost; k--) list[k] = list[k - 1];
+      list[k] = x;
     }
     // The buses calling at a stop from `ready` on: the ways to take one of them, risk included.
     // Never the same route twice in one trip, in either direction: that's riding past, or back again.
-    function catching(stop, ready, b, base, out, walk) {
-      var list = calls[stop], route = net.lines[b.key].route;
+    function catching(near, ready, bit, base, out) {
+      var list = calls[near.id];
       if (!list) return;
       for (var k = list.length - 1, seen = 0; k >= 0 && seen < w.look; k--) {
         var c = list[k], slack = c.t - ready;
-        if (slack < 0 || net.lines[c.b.key].route === route) continue;
+        if (slack < 0 || c.bit === bit) continue;
         seen++;
-        var p = chance(q, slack, c, false);
-        if (p > w.risky && slack < 30 && !c.missed.last) continue;
+        var p = -1, wait = base + w.wait * slack;
+        if (out.length === w.keep && wait + c.ways[0].cost >= out[w.keep - 1].cost) continue;
         for (var n = 0; n < c.ways.length; n++) {
           var y = c.ways[n];
-          if (y.rides >= w.maxRides || y.on[route]) continue;
-          keep(out, { cost: base + w.wait * slack + (1 - p) * y.cost + p * c.missed.cost, sig: y.sig, rides: y.rides, on: y.on,
-            walk: walk, call: c, way: y, slack: slack, p: p });
+          // Even if you're sure to catch it, would it get in? Most are out before the odds need working out.
+          if (y.rides >= w.maxRides || y.on & bit || !room(out, y.id, wait + y.cost)) continue;
+          if (p < 0 && (p = chance(q, slack, c, false)) > w.risky && slack < 30 && !c.missed.last) break;
+          var cost = wait + y.cost + lost(c, y, p);
+          if (room(out, y.id, cost)) keep(out, { cost: cost, id: y.id, sig: y.sig, rides: y.rides, on: y.on, walk: { to: near.id, m: near.m }, call: c, way: y, slack: slack, p: p });
         }
       }
     }
     function riding(b, i, t, on) {                            // the best ways if you're on b as it leaves stop i at t (on: already, fare paid)
-      var ways = [], line = net.lines[b.key];
+      var ways = [], line = net.lines[b.key], price = on ? null : line.price[i];
       for (var j = i + 1; j < b.t.length; j++) {
-        if (!b._leave[j]) continue;
-        var cost = w.ride * (b.t[j] - t) + (on ? 0 : fare(line, i, j) / w.rupees);
-        for (var k = 0; k < b._leave[j].length; k++) {
-          var x = b._leave[j][k];
-          keep(ways, { cost: cost + x.cost, sig: b.key + (x.sig ? '>' + x.sig : ''), rides: x.rides + 1, on: x.on, b: b, i: i, j: j, off: x });
+        var off = b._leave[j];
+        if (!off) continue;
+        var ride = w.ride * (b.t[j] - t) + (on ? 0 : price[j] / w.rupees);
+        for (var k = 0; k < off.length; k++) {
+          var x = off[k], cost = ride + x.cost;
+          if (room(ways, x.id, cost)) keep(ways, { cost: cost, id: x.id, sig: '', rides: x.rides + 1, on: x.on | line.bit, b: b, i: i, j: j, off: x });
         }
       }
-      trim(ways);
-      ways.forEach(function (y) { y.on = Object.assign({}, y.on); y.on[line.route] = true; });
+      ways.forEach(function (y) { y.id = sigOf(net, line, y.id); y.sig = net.sigs[y.id]; });
       return ways;
     }
 
     // limit: only trips that are there by then. What missing a bus would mean comes from the scan without it.
-    function scan(limit) { events.forEach(function (e) {
-      var b = e.b, i = e.i, stop = net.lines[b.key].stops[i], out = [], k;
+    function scan(limit) { for (var x = 0; x < events.length; x++) {
+      var e = events[x], b = e.b, i = e.i, stop = e.stop, out = [], k;
       if (e.off) {                                            // get off here
-        if (egress[stop] && (limit == null || e.t + endMin(egress[stop].end, w) <= limit)) out.push({ cost: egress[stop].cost, sig: '', rides: 0, on: {}, walk: { to: null, end: egress[stop].end } });
+        if (egress[stop] && (limit == null || e.t + egress[stop].min <= limit)) out.push({ cost: egress[stop].cost, id: 0, sig: '', rides: 0, on: 0, walk: { to: null, end: egress[stop].end } });
         for (k = 0; k < net.near[stop].length; k++) {
-          var n = net.near[stop][k], min = n.m / w.speed;
-          catching(n.id, e.t + min, b, w.change + w.walk * min, out, { to: n.id, m: n.m });
+          var near = net.near[stop][k], min = near.m / w.speed;
+          catching(near, e.t + min, e.line.bit, w.change + w.walk * min, out);
         }
-        if (out.length) b._leave[i] = trim(out);
+        if (out.length) b._leave[i] = out;
       }
-      if (!e.get) return;                                     // get on here
-      var ways = riding(b, i, e.t);
-      if (!ways.length) return;
+      if (!e.get) continue;                                   // get on here
       var list = calls[stop] || (calls[stop] = []);
-      list.push({ t: e.t, b: b, i: i, ways: ways, odds: e.odds || (e.odds = []), missed: limit == null ? e.missed = afterMiss(list, list.length - 1, e.t, q.home(stop), w) : e.missed || (e.missed = afterMiss(every[stop] || [], later(every[stop] || [], e.t) - 1, e.t, q.home(stop), w)) });
-    }); }
-    function later(list, t) { var f = 0; while (f < list.length && list[f].t > t) f++; return f; }      // latest first: how many calls come after t
-    var every = null;
+      if (limit == null) e.missed = afterMiss(list, list.length - 1, e.t, home(stop), w);
+      var ways = riding(b, i, e.t);
+      if (ways.length) list.push({ t: e.t, b: b, i: i, bit: e.line.bit, ways: ways, odds: e.odds || (e.odds = []), missed: e.missed });
+    } }
     scan(null);
-    every = calls;
+    var every = calls;
     if (q.by != null) { calls = {}; buses.forEach(function (b) { b._leave = []; }); scan(q.by); }
 
-    var R = { net: net, buses: buses, q: q, w: w, calls: calls, every: every, trips: [] }, rushed = [];
+    var R = { net: net, buses: buses, q: q, w: w, calls: calls, every: every, trips: [], home: home }, rushed = [];
     if (me) {                                                 // already on a bus
       riding(me, q.aboard.i - 1, q.now, true).forEach(function (y) {
         y.aboard = true;
@@ -254,7 +284,7 @@
     for (var k = c.safe, m = 0; k <= 30 && m >= (k === c.safe ? 0 : (k - 1) / 2); k++) {      // from what's safe (at least a minute) to 15, by halves, or as much as there is
       m = Math.min(spare, k / 2);
       var p = m < k / 2 ? chance(R.q, m, c, true) : odds[k] != null ? odds[k] : (odds[k] = chance(R.q, m, c, true));
-      var cost = (by != null ? w.before * left : w.home * (spare - m)) + endCost(a, w) + w.early * m + (1 - p) * y.cost + p * c.missed.cost;
+      var cost = (by != null ? w.before * left : w.home * (spare - m)) + endCost(a, w) + w.early * m + y.cost + lost(c, y, p);
       if (!best || cost < best.cost) best = { cost: cost, m: m, p: p };
     }
     return { cost: best.cost, leave: c.t - min - best.m, early: best.m, p: best.p, access: a, call: c, way: y, sig: y.sig, rush: !!R.q.need && spare < R.q.need(c.b, c.i, c.t - R.q.now, min) };
@@ -287,14 +317,14 @@
             var p = chance(q, slack, c, false), y = c.ways[0];
             if (held && p > 0.75) held = false;
             if (!held && (slack < 0 || (p > w.risky && slack < 30 && !c.missed.last))) continue;
-            var cost = w.change + w.walk * m / w.speed + w.wait * slack + (1 - p) * y.cost + p * c.missed.cost, rank = cost - (held ? w.stay : 0);
+            var cost = w.change + w.walk * m / w.speed + w.wait * slack + y.cost + lost(c, y, p), rank = cost - (held ? w.stay : 0);
             if (!off || rank < off.rank) off = { cost: cost, rank: rank, sig: y.sig, rides: y.rides, walk: { to: to, m: m }, call: c, way: y, slack: slack, p: p };
           }
         }
         if (!off) return;
         var t = mine ? q.now : b.t[s.i], f = 0;
         while (f < all.length && all[f].t > t) f++;            // latest first: the calls after this one
-        list.push({ t: t, b: b, i: s.i, missed: mine ? null : afterMiss(all, f - 1, t, q.home(stop), w),
+        list.push({ t: t, b: b, i: s.i, missed: mine ? null : afterMiss(all, f - 1, t, R.home(stop), w),
           ways: [{ cost: w.ride * (arr - t) + (mine ? 0 : fare(line, s.i, s.j) / w.rupees) + off.cost, sig: s.key + (off.sig ? '>' + off.sig : ''), rides: off.rides + 1,
             b: b, i: s.i, j: s.j, off: off, aboard: !!mine }] });
       });
@@ -338,9 +368,9 @@
     // The chance that every bus is caught, and what happens if a change is missed: when you'd get there by the best way on from there.
     trip.sure = changes.reduce(function (a, c) { return a * (1 - c.p); }, 1 - x.p);
     trip.risks = changes.map(function (c) {
-      return Object.assign({ leg: c.after, stop: c.stop, slack: c.slack, p: c.p, ghost: c.call.b.ghost || 0, route: net.lines[c.call.b.key].route }, instead(R, c.call.missed));
+      return Object.assign({ leg: c.after, stop: c.stop, slack: c.slack, p: c.p, ghost: c.call.b.ghost || 0, why: c.call.b.why, stuck: c.call.b.stuck || 0, route: net.lines[c.call.b.key].route }, instead(R, c.call.missed));
     });
-    if (x.access && x.call.missed) trip.start = Object.assign({ p: x.p, ghost: x.call.b.ghost || 0 }, instead(R, x.call.missed));
+    if (x.access && x.call.missed) trip.start = Object.assign({ p: x.p, ghost: x.call.b.ghost || 0, why: x.call.b.why, stuck: x.call.b.stuck || 0 }, instead(R, x.call.missed));
     return trip;
   }
   // What you'd do if you missed it: the best way on from there.
@@ -381,10 +411,10 @@
     var seen = {}, all = [], out = [];
     R.trips.forEach(function (x) { if (!seen[x.sig]) { seen[x.sig] = true; all.push(write(R, x)); } });   // the best of each set of buses, cheapest first
     if (!all.length) { out.rest = []; return out; }
-    // Of those level with the best: the one that arrives soonest, then fewer changes, then less walking, then the cheaper.
+    // Of those level with the best: the one that arrives soonest, then fewer changes, then less walking, then the later start, then the cheaper.
     var level = R.trips.filter(function (x) { return x.cost <= R.trips[0].cost + LEVEL; }).map(function (x) { return write(R, x); });
     // (To be there by a set time: the one that leaves latest.)
-    var top = level.sort(function (a, b) { return Math.round(R.q.by != null ? b.leave - a.leave || a.arrive - b.arrive : a.arrive - b.arrive) || a.changes - b.changes || Math.round((a.walkM - b.walkM) / 100) || money(a) - money(b) || a.cost - b.cost; })[0];
+    var top = level.sort(function (a, b) { return Math.round(R.q.by != null ? b.leave - a.leave || a.arrive - b.arrive : a.arrive - b.arrive) || a.changes - b.changes || Math.round((a.walkM - b.walkM) / 100) || Math.round((b.leave - a.leave) / 5) || money(a) - money(b) || a.cost - b.cost; })[0];
     top.why = []; out.push(top); out.rest = [];
     if (quick) return out;
     TASTES.forEach(function (k) {
