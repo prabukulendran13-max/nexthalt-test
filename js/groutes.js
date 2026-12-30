@@ -10,7 +10,7 @@
  * Over the cap, or when Google can't be reached, everything still works on estimates. */
 (function () {
   'use strict';
-  var MP = window.MetroPlanner;
+  var MP = window.Geo;
   var KEY = String((window.APP_CONFIG || {}).GOOGLE_MAPS_API_KEY || '').trim();
   var URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
   var CAP = { walk: { day: 300, month: 9000 }, traffic: { day: 200, month: 4500 } };
@@ -119,19 +119,12 @@
       return true;
     }));
   }
-  // Driving seconds in today's traffic from one point of a route direction to another; null if unknown.
-  function driveSecs(key, from, to) {
+  // Driving seconds now on each of a direction's equal sections; null when there's no recent reading. Read afresh and
+  // dropped after TRAFFIC_OLD: Google's terms don't allow keeping them, so usual times come from the buses instead (tables.js).
+  function sections(key) {
     var t = traffic[key];
-    if (!t || !t.sec || Date.now() - t.at > TRAFFIC_OLD) return null;
-    var s = 0;
-    for (var k = 0; k < t.sec.length; k++) {
-      var a = Math.max(from, t.ends[k]), b = Math.min(to, t.ends[k + 1]);
-      if (b > a) s += t.sec[k] * (b - a) / (t.ends[k + 1] - t.ends[k]);
-    }
-    return s;
+    return t && t.sec && Date.now() - t.at <= TRAFFIC_OLD ? t.sec : null;
   }
 
-  function trafficPending(key) { return !!(traffic[key] && traffic[key].loading && !traffic[key].sec); }
-
-  window.GRoutes = { trafficPending: trafficPending, walk: walk, walkNow: walkNow, loadTraffic: loadTraffic, driveSecs: driveSecs, use: use, CAP: CAP, _traffic: traffic };
+  window.GRoutes = { walk: walk, walkNow: walkNow, loadTraffic: loadTraffic, sections: sections, use: use, CAP: CAP, _traffic: traffic };
 })();

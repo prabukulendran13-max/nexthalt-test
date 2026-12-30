@@ -19,7 +19,7 @@
   <!-- Visitor counts and app actions (Umami: no cookies, nothing that identifies a person). Only counted on
        the live site, so local tests don't add to it; add the final web address here when the site moves. -->
   <script defer src="https://cloud.umami.is/script.js" data-website-id="00e4a288-ebc8-463e-aa2b-94426d8d7b85" data-domains="nexthalt.veriteresearch.org,veriteit.github.io"></script>
-  <link rel="stylesheet" href="styles.css?v=20261230172310">
+  <link rel="stylesheet" href="styles.css?v=20261230192642">
 </head>
 <body>
   <div id="app">
@@ -46,11 +46,8 @@
               </svg>
             </a>
             <button id="home-btn" class="brand" type="button" aria-label="Start again" data-i18n-aria="search.home">
-              <!-- NextHalt logo, as supplied (brand/nexthalt-logo.svg); the small icon shows when the phone header folds. -->
-              <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
-                <rect x="4" y="7" width="40" height="34" rx="9" fill="#0E7C86"/>
-                <path d="M19 15.5 L30 24 L19 32.5" fill="none" stroke="#FFFFFF" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
+              <!-- NextHalt logo, as supplied (brand/nexthalt-logo.svg); an arrow back stands in for it when the phone header folds. -->
+              <span class="ms brand-back" aria-hidden="true">arrow_back</span>
               <span class="brand-text">
                 <span class="brand-top">
                   <svg class="brand-logo" viewBox="0 0 180 48" role="img" aria-label="NextHalt">
@@ -91,13 +88,13 @@
           </div>
           <div class="dir-fields">
             <div class="field">
-              <input id="from-input" type="text" placeholder="Type starting point" data-i18n-placeholder="search.from"
+              <input id="from-input" type="text" placeholder="Your location, or type a place" data-i18n-placeholder="search.from"
                 autocomplete="off" spellcheck="false" aria-label="Starting point" data-i18n-aria="search.fromLabel"
                 aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
               <button class="clear-btn" type="button" data-for="from" aria-label="Clear starting point" data-i18n-aria="search.clearFrom" hidden><span class="ms">close</span></button>
             </div>
             <div class="field">
-              <input id="to-input" type="text" placeholder="Type destination" data-i18n-placeholder="search.to"
+              <input id="to-input" type="text" placeholder="Where to?" data-i18n-placeholder="search.to"
                 autocomplete="off" spellcheck="false" aria-label="Destination" data-i18n-aria="search.toLabel"
                 aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
               <button class="clear-btn" type="button" data-for="to" aria-label="Clear destination" data-i18n-aria="search.clearTo" hidden><span class="ms">close</span></button>
@@ -174,9 +171,9 @@
           <h3 data-i18n="about.how">How to use NextHalt</h3>
           <ol class="how">
             <li><strong data-i18n="about.how1t">Enter your journey.</strong> <span data-i18n="about.how1">Type a starting point and destination, or use your current location.</span></li>
-            <li><strong data-i18n="about.how2t">Compare your options.</strong> <span data-i18n="about.how2">See the buses you can take, where to get on and change, how much walking there is and the fare for each bus.</span></li>
-            <li><strong data-i18n="about.how3t">Check for live buses.</strong> <span data-i18n="about.how3">See which tracked buses are heading to your stop, how far away they are and how many stops they have left.</span></li>
-            <li><strong data-i18n="about.how4t">Follow your journey.</strong> <span data-i18n="about.how4">With location on, NextHalt helps you reach your stop, follows the ride and tells you when to get off.</span></li>
+            <li><strong data-i18n="about.how2t">Compare your options.</strong> <span data-i18n="about.how2">See the buses you can take, when to leave, when you arrive, the walking and the fare.</span></li>
+            <li><strong data-i18n="about.how3t">Open one for the steps.</strong> <span data-i18n="about.how3">Where to get on, where to change and when. Tap a bus to see where it is now and its other departures.</span></li>
+            <li><strong data-i18n="about.how4t">Follow your journey.</strong> <span data-i18n="about.how4">Tap Start trip and NextHalt follows the ride and tells you when to get off.</span></li>
           </ol>
           <p class="asat-box"><span data-i18n="about.asat">Routes, stops and fares as of</span> <strong data-asat>28 Dec 2026</strong>.
             <span data-i18n="about.check">Routes can change. Check the official map:</span>
@@ -185,27 +182,28 @@
           <p class="fine" data-i18n="about.faqNote" data-en-hidden>The questions and answers below are in English.</p>
           <div lang="en" class="faq">
             <details>
-              <summary>What does "No tracked bus coming" mean?</summary>
-              <p>No bus we can see is heading to the stop where you'd get on. It doesn't mean the bus isn't running.
-                Not every Lanka Metro bus is tracked, so one may still come.</p>
-              <p>A bus counts as heading to your stop when it's on the right route and direction and hasn't passed your
-                stop yet, whether it's moving, stopped along the way or waiting at the first stop.</p>
-              <p>For a change of bus, "Tight change" means there's less than about 3 minutes between your two buses, so
-                you could miss the second one.</p>
-              <p>If no bus is being tracked at all, the app says so once above the journeys. If it can't reach Lanka
-                Metro's live feed, it says live buses are unavailable.</p>
+              <summary>What do "Live" and "Timetable" mean?</summary>
+              <p><strong>Live</strong>: the bus is on the road and we can see it, so its time comes from where it is now.
+                <strong>Timetable</strong>: it hasn't left its first stop yet, or can't be seen, so its time comes from Lanka
+                Metro's departure times. These are less certain.</p>
+              <p>"Hasn't been seen yet and may not run" means a bus is due soon but isn't sending its position. On the days we
+                measured, about 1 in 4 of those didn't come.</p>
+              <p>If Lanka Metro's live feed can't be reached, the app says so at the top and uses departure times for every bus.</p>
             </details>
             <details>
               <summary>How does it know when to leave?</summary>
-              <p>It takes where each bus is now, from Lanka Metro, and how the road is moving, from Google's traffic, and
-                works out when each bus should reach your stop. Buses are slower than cars and stop on the way, so that's
-                allowed for, using times measured from real buses.</p>
-              <p>For a change of bus, it tries every bus you could catch first and picks the trip with the least waiting
-                at the change, unless that would get you there much later. "Leave at" is 2 minutes earlier than the walk needs.</p>
-              <p>For a bus that hasn't set off, it uses Lanka Metro's timetable to say when it leaves its first stop, and
-                traffic after that. If the last bus has gone, it says so.</p>
-              <p>The times are estimates and change as buses move, and the further ahead, the rougher they are. It plans for
-                leaving soon, not for tomorrow.</p>
+              <p>For every bus still to come today it works out when it should reach each stop: from where the bus is now, how long
+                buses usually take on each stretch of that road at that hour (learnt from recordings of the buses themselves), how
+                slow buses are running right now, and Google's live traffic for the roads in your trip.</p>
+              <p>"Be at the stop by" and "Leave by" have some spare time built in, more for a bus that's further away and more when
+                the next one is a long wait.</p>
+              <p>Even so, a bus half an hour away is out by about 3 minutes on average, and sometimes by a lot more. The times are
+                updated every 20 seconds. It plans for leaving about now, not for tomorrow.</p>
+            </details>
+            <details>
+              <summary>What does the warning about changing bus mean?</summary>
+              <p>"Only 5 min to change" is shown when you'd miss the next bus at least 1 time in 5 and that would make you 5 minutes
+                late or more. It also says what happens if you do miss it.</p>
             </details>
             <details>
               <summary>Where does the live information come from?</summary>
@@ -213,9 +211,8 @@
                 and how many stops away, is worked out by NextHalt from those positions.</p>
               <p>NextHalt reads the feed with a guest pass from Lanka Metro. A pass lasts about 15 minutes and NextHalt
                 renews it for you. Lanka Metro may limit how many it gives one internet connection. If that happens, live
-                buses are unavailable for a while; routes, fares and directions still work.</p>
-              <p>Tap a bus on the map to see its route. With a journey open, every tracked bus stays on the map; the
-                ones not heading your way are smaller and faded, and the halts along your buses are marked.</p>
+                buses are unavailable for a while; the app then goes by departure times.</p>
+              <p>Tap a bus on the map to see its route. With a trip open, only that trip's buses are on the map, with their numbers.</p>
             </details>
             <details>
               <summary>What do the bus statuses mean?</summary>
@@ -233,38 +230,34 @@
                 8. Every tracked bus is counted, including those at the depot.</p>
             </details>
             <details>
-              <summary>How does NextHalt choose journeys?</summary>
-              <p>It ranks journeys by the distance outside the bus: getting to the first stop, walking between buses and
-                getting from the last stop to your destination, added up (a tuk counts too). Least first.</p>
-              <p>A longer ride has to be worth it: each extra km on the bus must save at least 120 m of walking. So you
-                won't be sent 30 km around to save a few steps.</p>
-              <p>You see one journey for each number of buses. An extra bus is only suggested if it saves at least 300 m
-                as well. For example, if the best one-bus journey has 800 m of walking, a two-bus journey is shown only
-                if it has 500 m or less.</p>
-              <p>A bus journey is only shown if it saves at least 100 m on going directly. If the whole way is 1 km or
-                less, walking it is listed too. Ties go to fewer changes, then a shorter ride.</p>
-              <p>Any stop can be your first or last, and each side of the road is its own stop. Walks between stops when
-                changing are up to 1 km. Where routes share a stop, changing there means waiting, not walking.</p>
+              <summary>How does NextHalt choose trips?</summary>
+              <p>It looks at every bus still to come today and every place to change, and finds the trip that costs you least, all
+                things counted: riding, waiting, walking (a minute of it counts as two), changing bus (8 minutes each), the fare
+                (Rs 8 counts as a minute), and the chance of missing a bus times what that would cost you.</p>
+              <p>Another trip is listed only if it's clearly better at something: sooner, fewer changes, less walking, cheaper or
+                safer. The green line says what. "Other ways" lists the next best, for comparing.</p>
+              <p>A trip with a tuk at one end is shown separately, with the tuk's cost, and only when it's worth it. No walk is longer
+                than 1 km. If the whole way is 1 km or less, walking it is listed too.</p>
+              <p>After that the list stays put. Times are updated, but the order doesn't move under you, and a trip keeps its buses
+                unless they become impossible.</p>
             </details>
             <details>
               <summary>How are walking and tuk distances worked out?</summary>
-              <p>The walking totals in the list of journeys come from the straight-line distance, plus 30% for the
-                streets, so they're marked "~". A first or last leg over 1 km is shown as a tuk or taxi. The directions
-                themselves give no distances or times: tap Google Maps on a walk or tuk step for the way there.</p>
+              <p>Walks are Google's real walking routes, at an easy pace. One marked "~" is still a guess (the straight line plus 30%).
+                Where a walk would be over 1 km, a tuk or taxi can be suggested. Its cost uses the set rate: Rs 110 for the first km,
+                then Rs 90 a km. Tap Map on a walk or tuk step for the way there in Google Maps.</p>
             </details>
             <details>
               <summary>How does NextHalt know I'm on the bus?</summary>
-              <p>Only with location on, which is optional. NextHalt then shows how far you are from your stop, and
-                works out that you've got on when you're on the bus's road, past your stop and moving faster than
-                walking pace, twice in a row. This works for buses that aren't tracked too.</p>
-              <p>On the bus, it counts the stops left and, where the phone allows (Android), buzzes about 500 m before
-                your stop.</p>
-              <p>Got on before opening the app? Tap the bus line in your journey (the route number and where it's
-                heading). The list of buses shows, under "Already past your stop", buses that have passed your stop but
-                not yet reached where you get off. Pick yours with "I'm on this bus".</p>
-              <p>With no journey open, if you move with a tracked bus along its road for two of its reports, NextHalt
+              <p>Only if you tell it, or let it see your location. Tap "Start trip" and it shows how far you are from your stop and
+                works out that you've got on when you're on the bus's road, past your stop and moving faster than walking pace, twice
+                in a row. This works for buses that aren't tracked too. It counts the stops left and, where the phone allows
+                (Android), buzzes about 500 m before yours.</p>
+              <p>Without location: when your bus leaves the stop, tap "I'm on it". Or open the bus's step, then "Other buses", and pick
+                yours from those already past your stop.</p>
+              <p>With no trip open, if you move with a tracked bus along its road for two of its reports, NextHalt
                 offers to follow it.</p>
-              <p>After a refresh, your journey, the option you chose and the bus you're on come back. They're kept in
+              <p>After a refresh, your trip, the option you chose and the bus you're on come back. They're kept in
                 this browser tab only, for 3 hours.</p>
             </details>
             <details>
@@ -305,8 +298,8 @@
               <ul>
                 <li><strong>Lanka Metro endpoints</strong>: its public network file for routes, stops and
                   fares; lankametro.lk/api/places for landmarks; metrobusapiprod.eimsky.com for live buses and the timetable.</li>
-                <li><strong>Journey search</strong>: round by round, the method OpenTripPlanner uses: one bus, then two,
-                  and so on, up to 5 changes.</li>
+                <li><strong>Trip search</strong>: a connection scan over the predicted time of every bus at every stop, ranked by
+                  expected cost including missed changes; up to 4 buses.</li>
                 <li><strong>Live buses</strong>: each bus is placed on its route's road. One more than 150 m away is
                   away from its route, and one moving against its reported direction is left out.</li>
               </ul>
@@ -318,16 +311,19 @@
     </div>
   </div>
 
-  <script src="config.js?v=20261230172310"></script>
-  <script src="js/i18n.js?v=20261230172310"></script>
-  <script src="js/data.js?v=20261230172310"></script>
-  <script src="js/planner.js?v=20261230172310"></script>
-  <script src="js/account.js?v=20261230172310"></script>
-  <script src="js/livefeed.js?v=20261230172310"></script>
-  <script src="js/groutes.js?v=20261230172310"></script>
-  <script src="js/timing.js?v=20261230172310"></script>
-  <script src="js/choose.js?v=20261230172310"></script>
-  <script src="js/timetable.js?v=20261230172310"></script>
-  <script src="js/app.js?v=20261230172310"></script>
+  <script src="config.js?v=20261230192642"></script>
+  <script src="js/i18n.js?v=20261230192642"></script>
+  <script src="js/data.js?v=20261230192642"></script>
+  <script src="js/tables.js?v=20261230192642"></script>
+  <script src="js/geo.js?v=20261230192642"></script>
+  <script src="js/account.js?v=20261230192642"></script>
+  <script src="js/livefeed.js?v=20261230192642"></script>
+  <script src="js/groutes.js?v=20261230192642"></script>
+  <script src="js/timetable.js?v=20261230192642"></script>
+  <script src="js/predict.js?v=20261230192642"></script>
+  <script src="js/engine.js?v=20261230192642"></script>
+  <script src="js/board.js?v=20261230192642"></script>
+  <script src="js/trips.js?v=20261230192642"></script>
+  <script src="js/app.js?v=20261230192642"></script>
 </body>
 </html>
