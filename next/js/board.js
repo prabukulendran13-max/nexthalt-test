@@ -62,13 +62,15 @@
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {
-          var leaves = now + s.leaves, m = profile(key, leaves);
-          out.push({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, ghost: 1 - s.chance, t: m.map(function (r) { return leaves + r; }) });
+          var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), m = profile(key, leaves);
+          out.push({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, ghost: 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance), t: m.map(function (r) { return leaves + r; }) });
         });
       });
       out.pace = pace; out.now = now; out.blind = !x.live; out.at = from;
       return out;
     }
+    // A bus still standing at its first stop `over` minutes after its time: how much longer it typically stays (120 departures, 29-30 Dec 2026).
+    function still(over) { return over < 1 ? 0 : over < 7 ? 2 : over < 12 ? 4 : 8; }
     function id(key, start, day) { return key + '@' + Math.round((start.t - day) / MIN); }
 
     // The chance a bus has gone when you reach its stop with `slack` minutes to spare. first: you get there on foot, so only the

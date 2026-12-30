@@ -265,6 +265,8 @@ a:hover { text-decoration-color: var(--ink); }
 .opt-r3.warn > .ms { font-size: 18px; color: #b45309; margin-top: 1px; }
 .opt-why { align-self: flex-start; font-size: 14px; font-weight: 700; color: var(--signal); margin-bottom: -3px; }
 .opt.gone .opt-r1, .opt.gone .opt-r2 { opacity: .5; }
+.more-ways { display: flex; align-items: center; gap: 2px; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--mist); background: none; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.more-ways .ms { color: var(--slate); }
 .opt-sub { margin: 0; padding: 16px 16px 8px; font-size: 14px; font-weight: 700; background: var(--canvas); border-bottom: 1px solid var(--mist); }
 .plates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 1px; min-width: 0; }
 .plates .sep { font-size: 18px; color: var(--slate); }
@@ -296,6 +298,7 @@ a:hover { text-decoration-color: var(--ink); }
 .th-r2 { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 2px; font-size: 15px; }
 .th-warn { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 14px; color: #6b3500; }
 .th-warn .ms { font-size: 18px; color: #b45309; }
+.th-warn .chip-btn { flex: none; margin-left: auto; }
 .th-later {
   display: flex; align-items: center; gap: 2px; min-height: 44px; margin: 2px 0 -6px; padding: 4px 0; border: 0; background: none; cursor: pointer;
   font-size: 15px; font-weight: 600; text-align: left; text-decoration: underline; text-decoration-color: var(--slate-2); text-underline-offset: 3px;
@@ -327,7 +330,9 @@ a:hover { text-decoration-color: var(--ink); }
 .st-btn::after { content: ""; position: absolute; inset: 0 0 auto; height: 60px; }   /* the whole step opens, not just its words */
 .st-btn > .ms { color: var(--slate); margin-top: 1px; transition: transform .15s ease; }
 .st-btn[aria-expanded="true"] > .ms { transform: rotate(180deg); }
-.st-line .badge { vertical-align: 1px; margin: 0 2px; }
+.st-line .badge { vertical-align: 1px; margin: 0 3px; }
+.th-main > .st-line .badge { margin-left: 0; margin-right: 7px; }
+.th-main > .st-line { font-size: 17px; font-weight: 600; }
 .st-map { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 3px; min-height: 32px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .st-map .ms { font-size: 15px; color: var(--slate); }
 .st-more { position: relative; z-index: 1; margin: 6px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--canvas); }
@@ -337,7 +342,7 @@ a:hover { text-decoration-color: var(--ink); }
 .st-others .ms { color: var(--slate); }
 .spacer { flex: 1; }
 .trip-bar { position: sticky; bottom: -64px; margin-bottom: -64px; display: flex; gap: 10px; padding: 10px 16px; background: var(--paper); border-top: 1px solid var(--mist); z-index: 3; }
-.trip-bar .btn { height: 52px; border-radius: 12px; font-size: 16px; }
+.trip-bar .btn { height: auto; min-height: 52px; padding: 6px 14px; border-radius: 12px; font-size: 16px; }
 .trip-bar .save { border: 1.5px solid var(--slate-2); }
 .trip-bar .start { flex: 1; min-width: 0; line-height: 1.25; white-space: normal; }
 .trip-bar .start b { display: block; font-size: 17px; }
@@ -477,15 +482,15 @@ button.dep-row:hover { background: var(--canvas); }
   border: 2px solid #fff; box-shadow: 0 1px 3px rgba(30,38,51,.45);
 }
 .live-bus .ms { font-size: 15px; }
-#map.z-far .live-bus:not(.planned) { width: 12px; height: 12px; border-radius: 4px; border-width: 1.5px; }
-#map.z-far .live-bus:not(.planned) .ms { display: none; }
-.live-bus.idle:not(.planned) { opacity: .5; }
-/* During a trip only its own buses are drawn, with their numbers. */
-.live-bus .n { display: none; font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .02em; }
+#map.z-far:not(.trip) .live-bus { width: 12px; height: 12px; border-radius: 4px; border-width: 1.5px; }
+#map.z-far:not(.trip) .live-bus .ms { display: none; }
+.live-bus.idle { opacity: .5; }
+/* With a trip open only its own buses are drawn, with their numbers; the one to watch stands out. */
+.live-bus .n { display: none; font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .02em; white-space: nowrap; }
 #map.trip .live-bus { width: auto; height: 24px; padding: 0 5px; opacity: 1; }
 #map.trip .live-bus .n { display: block; }
 #map.trip .live-bus .ms { display: none; }
-.live-bus.planned { width: auto; height: 28px; box-shadow: 0 0 0 4px rgba(15,118,110,.5), 0 1px 3px rgba(30,38,51,.45); z-index: 2; }
+#map.trip .live-bus.planned { height: 28px; box-shadow: 0 0 0 4px rgba(15,118,110,.5), 0 1px 3px rgba(30,38,51,.45); z-index: 2; }
 .origin-dot { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 4px solid var(--ink); box-shadow: var(--shadow-float); }
 .dest-pin { width: 27px; height: 40px; display: block; filter: drop-shadow(0 1px 1px rgba(30,38,51,.35)); }
 .map-label {
