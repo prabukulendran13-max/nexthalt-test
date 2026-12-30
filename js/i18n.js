@@ -15,6 +15,7 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "dead.unlisted": "Lanka Metro lists no {routes} buses for {day}, and this trip needs one.",
     "toast.changed": "Those times have changed. Here are the trips now.",
     "over.soonest": "The soonest arrives {time}.",
     "warn.lastDay": "This is the last one we can find that day.",
@@ -376,6 +377,7 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "dead.unlisted": "{day} සඳහා ලංකා මෙට්‍රෝ {routes} බස් ලැයිස්තුගත කර නැත. මෙම ගමනට එය අවශ්‍යයි.",
     "toast.changed": "එම වේලාවන් වෙනස් වී ඇත. දැන් ඇති ගමන් මේවා.",
     "over.soonest": "ඉක්මනින්ම ළඟා වන්නේ {time} ට.",
     "warn.lastDay": "එදින අපට හමු වන අවසන් එක මෙයයි.",
@@ -746,6 +748,7 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "dead.unlisted": "{day}: லங்கா மெட்ரோ {routes} பேருந்துகள் எதையும் பட்டியலிடவில்லை. இந்தப் பயணத்திற்கு அது தேவை.",
     "toast.changed": "அந்த நேரங்கள் மாறிவிட்டன. இப்போதுள்ள பயணங்கள் இவை.",
     "over.soonest": "மிக விரைவாக {time}க்குச் சேரும்.",
     "warn.lastDay": "அன்று நாங்கள் கண்டறிந்த கடைசிப் பேருந்து இது.",

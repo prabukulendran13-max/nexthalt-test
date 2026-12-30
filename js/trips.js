@@ -35,21 +35,27 @@
     /* ---------- the buses, as things stand ---------- */
 
     // The departure times of a usual day, for when today's can't be had. Its buses say so.
-    function usual(key, day) { return (env.tables.starts && env.tables.starts[key] || []).map(function (m) { return { t: day + m * MIN, plate: '' }; }); }
+    // A usual day's departures, for when that day's own aren't in. until: the last day a line is known to run (data.js), however usual it was.
+    function usual(key, day, even) {
+      var r = D.routes.filter(function (x) { return x.id === net.lines[key].route; })[0];
+      if (r.until && !even && TT.dayName(day) > r.until) return [];
+      return (env.tables.starts && env.tables.starts[key] || []).map(function (m) { return { t: day + m * MIN, plate: '' }; });
+    }
 
     // How many days ahead of today's service a day is. Today's runs to 3 in the morning.
     function daysTo(when) { return when ? Math.round((when.day - TT.dayStart(Date.now())) / TT.DAY) : 0; }
     var dayKept = null;
     // The buses of a day to come, all of them: its departure times and the usual bus times. Whatever is asked, a bus has the same time.
-    function dayAhead(when, ahead) {
+    // even: lines to run as on a usual day although nothing is listed for them.
+    function dayAhead(when, ahead, even) {
       var starts = {}, guess = {}, loose = {}, known = false, any = false;
       Object.keys(net.lines).forEach(function (key) {
         var l = net.lines[key];
-        starts[key] = TT.starts(l.route, l.dir, ahead);
+        starts[key] = even && even[key] ? usual(key, when.day, true) : TT.starts(l.route, l.dir, ahead);
         if (TT.loose(l.route, ahead)) loose[key] = any = true;
         if (starts[key]) known = true; else { starts[key] = usual(key, when.day); guess[key] = true; }
       });
-      var from = 180, id = [when.day, Object.keys(guess), Object.keys(loose)].join();
+      var from = 180, id = [when.day, Object.keys(even || {}), Object.keys(guess), Object.keys(loose)].join();
       if (dayKept && dayKept.id === id) return dayKept.w;           // the same question a moment later: nothing about that day has changed
       var w = board.build({ now: when.day + from * MIN, day: when.day, starts: starts, usual: guess, loose: loose, traffic: {}, live: null });
       dayKept = { id: id, w: w };
@@ -229,6 +235,8 @@
       list = list.filter(function (a) { return !a.rush || a === x; });
       var good = list.filter(function (a) { return !list.some(function (b) { return b.leave > a.leave + 0.5 && end(b) <= end(a) + 0.5; }); });
       function brief(a) { return { id: a.call.b.id, leave: Math.floor(a.leave), dep: Math.floor(a.call.t), arrive: Math.round(end(a)) }; }
+      // The next buses of the same line this trip also works with.
+      o.next = list.filter(function (a) { return a.call.t > x.call.t + 1; }).map(function (a) { return Math.floor(a.call.t); }).slice(0, 2);
       o.later = good.filter(function (a) { return a.call.t > x.call.t + 0.5; }).slice(0, 3).map(brief);
       if (o.legs.some(function (l) { return l.risk && l.risk.tight; })) {
         var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return !t.risks.some(function (r) { return tight(r, t, true); }); });
@@ -322,6 +330,10 @@
       }
       add(s.T, s.tuk, 'tuk');
       add(s.R, s.bus.rest, 'bus', true);
+      if (!s.bus.length && why(from, to).what === 'none') {
+        var d0 = then ? then.day : TT.dayStart(Date.now());
+        res.needs = unlisted(from, to, { day: d0 }) || (over ? null : unlisted(from, to, { day: d0 + TT.DAY }));
+      }
       res.all.forEach(function (o, i) { o.id = i; });
       // Still a usual day's times, because Lanka Metro hasn't answered yet: worth asking again.
       res.guess = res.all.some(function (o) { return busLegs(o.legs).some(function (l) { return l.source === 'usual' && !TT.known(l.routeId, Math.max(0, res.ahead)); }); }) || (!res.all.length && D.routes.some(function (r) { return !TT.known(r.id, Math.max(0, res.ahead)); }));
@@ -469,6 +481,17 @@
       return (day != null ? allOf(day) : (res && res.buses) || last || world()).filter(function (b) { return b.key === key && b.t[i] != null && b.from <= i && b.ghost < 0.5; })
         .map(function (b) { return { id: b.id, reg: b.reg, dep: b.t[i], source: b.source }; }).sort(function (a, b) { return a.dep - b.dep; })
         .filter(function (b, n, all) { var p = all[n - 1]; return !p || b.source === 'live' || p.source === 'live' || Math.floor(b.dep) !== Math.floor(p.dep); });      // two in the same minute read as one
+    }
+
+    // No way there only because a line lists no buses that day: which line. (On a usual day there would be one.)
+    function unlisted(from, to, when) {
+      var ahead = daysTo(when), off = {};
+      Object.keys(net.lines).forEach(function (key) { var l = net.lines[key], s = TT.starts(l.route, l.dir, ahead); if ((s ? !s.length : !usual(key, when.day).length) && usual(key, when.day, true).length) off[key] = true; });
+      if (!Object.keys(off).length) return null;
+      var w = dayAhead({ day: when.day, min: 180, first: true }, ahead, off), R = E.search(net, w, ask(to, w, ends(from, false, false), ends(to, true, false), { now: 180, horizon: w.end - 180 + 1 })), names = [];
+      dayKept = null;
+      if (R.trips.length) E.write(R, R.trips[0]).shape.legs.forEach(function (l) { var id = net.lines[l.key].route; if (off[l.key] && names.indexOf(id) < 0) names.push(id); });
+      return names.length ? { routes: names, day: when.day } : null;
     }
 
     // The first buses a trip works with: near enough to reach, and there in time if you asked for that. Only these are offered.

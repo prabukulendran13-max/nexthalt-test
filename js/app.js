@@ -1567,9 +1567,7 @@
     if (tight) return { warn: true, text: riskText(tight) };
     if (o.moved) return { warn: true, text: movedText(o) };
     var text = t('opt.first', { route: f.routeId, stop: stopName(f.board), when: soon(f.dep) });
-    // The next ones of that line at that stop, as they come.
-    var next = TR.calls(f.patternKey, f.i, null, S.result).filter(function (x) { return x.dep > f.dep + 1; }).slice(0, 2);
-    if (next.length) text += t('opt.then', { times: next.map(function (x) { return clock(x.dep); }).join(', ') });
+    if (o.next.length) text += t('opt.then', { times: o.next.map(clock).join(', ') });
     if (o.hurry) text += '. ' + t('opt.hurry', { time: clock(o.hurry.dep) });
     return { source: o.source, text: text };
   }
@@ -1613,9 +1611,10 @@
   function deadNote(r) {
     var d = r.dead, w = r.when;
     if (!d) return null;
-    var text = d.what === 'far' ? t('dead.far', { place: pointName(d.end === 'from' ? r.from : r.to), stop: stopName(d.stop), dist: fmtDist(d.m) }) : d.what === 'tuk' ? w && !w.first ? t(w.by ? 'dead.tukBy' : 'dead.tukAt', { time: clockNow(w.min) }) : t(dayKey('dead.tuk')) : t('dead.none');
+    var off = r.needs, base = r.when ? r.when.day : TT.dayStart(Date.now());
+    var text = off ? (off.day > base ? t('warn.over') + ' ' : '') + t('dead.unlisted', { routes: off.routes.join(', '), day: dayWord(off.day, true) }) : d.what === 'far' ? t('dead.far', { place: pointName(d.end === 'from' ? r.from : r.to), stop: stopName(d.stop), dist: fmtDist(d.m) }) : d.what === 'tuk' ? w && !w.first ? t(w.by ? 'dead.tukBy' : 'dead.tukAt', { time: clockNow(w.min) }) : t(dayKey('dead.tuk')) : t('dead.none');
     return h('div', { class: 'dead' }, icon('directions_bus'), h('div', null, h('p', { class: 'dead-head', text: text }),
-      d.what === 'tuk' ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { nextDay(r); } }, t(w && w.by ? 'dead.first' : 'dead.next'), icon('chevron_right')) : null));
+      d.what === 'tuk' && !off ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { nextDay(r); } }, t(w && w.by ? 'dead.first' : 'dead.next'), icon('chevron_right')) : null));
   }
 
   function openTrip(id) {

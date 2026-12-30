@@ -4,7 +4,8 @@
  * from the first stop on, times come from where the buses are and how long they take (board.js).
  * Trips with no bus assigned are left out, as LMT GO does: with those gone, all 54 CM03 trips at Delkanda
  * Junction on 29 Dec 2026 matched LMT GO's own schedule screen, to the minute and the bus.
- * A route whose buses for a day aren't settled yet (not published, or most trips have none) keeps them all, and says so: loose(). */
+ * A route whose buses for a day aren't settled yet (not published, or most trips have none) keeps them all, and says so: loose().
+ * A route that lists no trips at all while others do isn't running that day (the Christmas Express from 1 January 2027). */
 (function () {
   'use strict';
   var URL = 'https://metrobusapiprod.eimsky.com/fare-service/api/v1/public/timetable';
@@ -52,20 +53,24 @@
       g.loose = !j.data.roster_published || (all > 0 && set < all / 2);
       Object.keys(dirs).forEach(function (d) { dirs[d] = dirs[d].filter(function (s) { return g.loose || s.plate; }).sort(function (a, b) { return a.t - b.t || (a.plate ? 0 : 1) - (b.plate ? 0 : 1); })
         .filter(function (s, i, l) { return s.plate || !i || l[i - 1].t !== s.t; }); });      // a trip is often listed twice, once without a bus
-      g.empty = !all && !j.data.roster_published;                    // nothing said yet about that day: not the same as no buses
-      g.dirs = g.empty ? null : dirs; g.at = Date.now(); g.loading = null;
+      g.none = !all; g.dirs = dirs; g.at = Date.now(); g.loading = null;
       return true;
     }).catch(function (e) { console.warn(e); g.loading = null; return false; }));
   }
 
+  // Nothing listed for that day on any line: it isn't out yet, which is not the same as no buses.
+  function blank(days) {
+    var end = key('', days), all = Object.keys(got).filter(function (k) { return k.slice(-end.length) === end && got[k].dirs; });
+    return all.length > 1 && all.every(function (k) { return got[k].none; });
+  }
   // The day's departures on a route and direction, in order: [{ t (ms), plate }]; null when they aren't in.
   function starts(routeId, dir, days) {
     var g = got[key(routeId, days)];
-    return g && g.dirs ? g.dirs[dir] : null;
+    return g && g.dirs && !(g.none && blank(days)) ? g.dirs[dir] : null;
   }
 
   // Are that day's buses for the route still to be settled?
-  function loose(routeId, days) { var g = got[key(routeId, days)]; return !!(g && (g.loose || g.empty)); }
+  function loose(routeId, days) { var g = got[key(routeId, days)]; return !!(g && g.loose && (!g.none || blank(days))); }
   // Has Lanka Metro answered about that day at all?
   function known(routeId, days) { var g = got[key(routeId, days)]; return !!(g && g.at); }
 
