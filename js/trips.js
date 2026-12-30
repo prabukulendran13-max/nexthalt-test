@@ -242,8 +242,17 @@
       list = list.filter(function (a) { return !a.rush || a === x; });
       var good = list.filter(function (a) { return !list.some(function (b) { return b.leave > a.leave + 0.5 && end(b) <= end(a) + 0.5; }); });
       function brief(a) { return { id: a.call.b.id, leave: Math.floor(a.leave), dep: Math.floor(a.call.t), arrive: Math.round(end(a)) }; }
-      // The next buses of the same line this trip also works with.
-      o.next = list.filter(function (a) { return a.call.t > x.call.t + 1; }).map(function (a) { return Math.floor(a.call.t); }).slice(0, 2);
+      // The next buses this trip also works with: of the same line and, when there's no change to make, of any line from that stop to that stop.
+      var more = list.map(function (a) { return { t: a.call.t, route: o.routes[0] }; });
+      if (!o.transfers) {
+        var place = function (id) { return net.stops[id].place || net.stops[id].name; }, L = net.lines[x.call.b.key], on = place(L.stops[x.call.i]), to_ = place(L.stops[x.way.j]);
+        R.trips.forEach(function (y) {
+          var M = net.lines[y.call.b.key];
+          if (!y.rush && !y.way.off.way && M.route !== L.route && place(M.stops[y.call.i]) === on && place(M.stops[y.way.j]) === to_) more.push({ t: y.call.t, route: M.route });
+        });
+      }
+      o.next = more.filter(function (a) { return a.t > x.call.t + 1; }).sort(function (a, b) { return a.t - b.t; })
+        .filter(function (a, i, l) { return !i || Math.floor(a.t) !== Math.floor(l[i - 1].t) || a.route !== l[i - 1].route; }).slice(0, 2).map(function (a) { return { dep: Math.floor(a.t), route: a.route }; });
       o.later = good.filter(function (a) { return a.call.t > x.call.t + 0.5; }).slice(0, 3).map(brief);
       if (o.legs.some(function (l) { return l.risk && l.risk.tight; })) {
         var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return !t.risks.some(function (r) { return tight(r, t, true); }); });
@@ -326,9 +335,10 @@
       s = look(); jobs = need();
       if (jobs.length) { await wait(); s = look(); }
 
-      last = s.R.buses; lastRoads = roads;
+      var B = s.R.buses;
+      if (!(how && how.quiet)) { last = B; lastRoads = roads; }        // asked in passing: the screen goes on showing the trip it had
       // when: the moment these trips are for (null: now). over: why it isn't the one asked for. ahead: days from today.
-      var res = { from: from, to: to, roads: roads, all: [], now: last.now, start: s.R.q.now, when: then, asked: when || null, over: over, ahead: daysTo(then), loose: null, blind: !then && last.blind, usual: last.usual, buses: last, madeOn: TT.dayStart(Date.now()) };
+      var res = { from: from, to: to, roads: roads, all: [], now: B.now, start: s.R.q.now, when: then, asked: when || null, over: over, ahead: daysTo(then), loose: null, blind: !then && B.blind, usual: B.usual, buses: B, madeOn: TT.dayStart(Date.now()) };
       function add(R, trips, kind, extra) {
         trips.forEach(function (t) {
           var list = E.again(R, t.shape), x = list.filter(function (a) { return a.call.b === t.first; })[0] || list[0];
@@ -337,7 +347,7 @@
       }
       add(s.R, s.bus, 'bus');
       if (s.walk != null) {
-        var best = res.all[0], w = walkView(s.walk, from, to, res.ahead > 0 ? res.start : Math.max(res.start, last.now), s.R.q.by);
+        var best = res.all[0], w = walkView(s.walk, from, to, res.ahead > 0 ? res.start : Math.max(res.start, B.now), s.R.q.by);
         if (s.walk > WALK) { if (!best || (over === 'late' || (then ? w.mins + 5 <= best.mins : w.arrive + 5 <= best.arrive))) res.stroll = w.mins; }       // over the limit: only mentioned
         else if (!best || 2 * s.walk / E.W.speed <= best.trip.cost) res.all.unshift(w); else res.all.push(w);
       }
@@ -350,7 +360,7 @@
       res.all.forEach(function (o, i) { o.id = i; });
       // Still a usual day's times, because Lanka Metro hasn't answered yet: worth asking again.
       res.guess = res.all.some(function (o) { return busLegs(o.legs).some(function (l) { return l.source === 'usual' && !TT.known(l.routeId, Math.max(0, res.ahead)); }); }) || (!res.all.length && D.routes.some(function (r) { return !TT.known(r.id, Math.max(0, res.ahead)); }));
-      if (last.loose && res.all.some(function (o) { return !o.extra && busLegs(o.legs).some(function (l) { return last.loose[l.patternKey]; }); })) res.loose = true;
+      if (B.loose && res.all.some(function (o) { return !o.extra && busLegs(o.legs).some(function (l) { return B.loose[l.patternKey]; }); })) res.loose = true;
       reasons(res);
       return res;
     }
@@ -426,7 +436,7 @@
         // Why it isn't the bus that was shown: it has passed, you can't get there in time, or it never came.
         // Followed on the road and now beyond the stop: it has gone. Never seen, or lost, and its time isn't here yet: it isn't running. Without
         // live buses nobody knows whether it came.
-        var past = o.dep <= w.now + 1, why = coming ? 'late' : w.blind ? past ? 'past' : 'off' : bus && (past || o.source === 'live') ? 'gone' : !past ? 'off' : o.source === 'live' ? 'gone' : 'noshow';
+        var past = o.dep <= w.now + 1, why = coming ? 'late' : w.blind ? past ? 'past' : 'off' : bus && (past || o.source === 'live' || (want.reg && bus.reg === want.reg && o.dep <= w.now + 8)) ? 'gone' : !past ? 'off' : o.source === 'live' ? 'gone' : 'noshow';
         // One that comes at about the same time is the same bus to you, whichever departure it turns out to be.
         keep.moved = x && Math.abs(x.call.t - o.dep) < 5 ? null : { why: why, route: o.routes[0], dep: o.dep, bus: o.first, at: w.now };
         keep.pick = null;
@@ -474,15 +484,21 @@
 
     // Off one bus and waiting for the next: the rest of the trip from that stop.
     function resume(o, w, at) {
-      var L = o.whole || o.shape, s = L.legs[at.leg], stop = net.lines[s.key].stops[s.i], here = { id: stop, m: 0 };
+      var L = o.whole || o.shape, s = L.legs[at.leg], stop = net.lines[s.key].stops[s.i], prev = L.legs[at.leg - 1], off = prev && net.lines[prev.key].stops[prev.j];
+      // Another stop to walk to: what's left of it, by where you are if that's known, else by how long ago you got off.
+      if (o.waiting !== at.leg) o.offAt = w.now;
+      var m = off && off !== stop ? E.between(net, off, stop) || 0 : 0, left = at.away != null ? (at.away <= 40 ? 0 : at.away * 1.3 / E.W.speed) : Math.max(0, m / E.W.speed - (w.now - o.offAt));
+      var here = m && left > 0.5 ? { id: stop, m: Math.round(left * E.W.speed), min: left } : { id: stop, m: 0 };
       var R = E.search(net, w, ask(o.to, w, [here], ends(o.to, true, o.kind === 'tuk'))), list = E.again(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, null, shownIn(o, at.leg));
       var next = busLegs(o.legs)[at.leg], x = list.filter(function (a) { return same(a.call.b, next.bus); })[0];
-      // The one you were changing to has gone by: say so, in case you're on it.
-      var moved = x ? o.waiting === at.leg ? o.moved : null : next.dep != null ? { why: 'gone', route: next.routeId, dep: next.dep, bus: next.bus } : null;
+      // The one you were changing to isn't the one any more: say why, in case you're on it. For ten minutes: then it's old news.
+      var was = w.filter(function (b) { return b.key === s.key && same(b, next.bus); })[0], coming = was && was.from <= s.i && was.t[s.i] != null;
+      var moved = x ? o.waiting === at.leg && o.moved && w.now - o.moved.at <= 10 ? o.moved : null
+        : next.dep == null || (list[0] && Math.abs(list[0].call.t - next.dep) < 5) ? null : { why: coming ? 'late' : next.dep > w.now + 1 ? 'off' : w.blind ? 'past' : 'gone', route: next.routeId, dep: next.dep, bus: next.bus, at: w.now };
       x = x || list[0];
       if (!x) { o.gone = true; return; }
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(next)) });
-      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: null });
+      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: r.v.doubt && (here.min || r.v.doubt.unseen) ? r.v.doubt : null });
     }
 
     // Take the better way on: the trip becomes that one from this bus.

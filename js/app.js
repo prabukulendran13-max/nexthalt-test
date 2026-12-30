@@ -984,7 +984,11 @@
       else if (S.done[key] || (S.me[key] && S.me[key].done)) at = { trip: o.id, leg: n + 1, waiting: true };
       n++;
     });
-    if (at) { if (at.leg >= n) at.finished = true; return at; }
+    if (at) {
+      if (at.leg >= n) at.finished = true;
+      else if (at.waiting && me.on && me.fix && me.fix.acc <= 100) at.away = MP.haversine(me.fix, net.stops[o.legs.filter(function (l) { return l.type === 'bus'; })[at.leg].board]);
+      return at;
+    }
     return me.on && me.fix && me.fix.acc <= 100 ? { trip: o.id, away: MP.haversine(me.fix, net.stops[first.board]) } : null;
   }
 
@@ -1623,7 +1627,7 @@
     if (dueText(o)) return { warn: true, text: dueText(o) };
     if (o.moved) return { warn: true, text: movedText(o) };
     var text = t('opt.first', { route: f.routeId, stop: stopName(f.board), when: soon(f.dep) });
-    if (o.next.length) text += t('opt.then', { times: o.next.map(clock).join(', ') });
+    if (o.next.length) text += t('opt.then', { times: o.next.map(function (x) { return (x.route === f.routeId ? '' : x.route + ' ') + clock(x.dep); }).join(', ') });
     if (o.hurry && !S.result.when) text += '. ' + t('opt.hurry', { time: clock(o.hurry.dep) });
     return { source: o.source, text: text };
   }
@@ -1710,7 +1714,12 @@
   // When to go, when you'd arrive, what it costs, and one later (or sooner) choice.
   function headOf(o) {
     var back = backBtn(t('detail.back'), goBack), sum, main, side = '', started = o.riding != null || o.waiting != null || o.done;
-    if (o.done) main = t('go.arrived', { place: pointName(o.to) });
+    var home = o.legs[o.legs.length - 1];
+    if (o.done) {
+      var far = home.type === 'tuk' || (home.type === 'walk' && home.mins >= 3);
+      main = far ? t(home.type === 'tuk' ? 'step.tuk' : 'step.walk', { place: pointName(o.to) }) : t('go.arrived', { place: pointName(o.to) });
+      side = far ? mins(home.mins) : '';
+    }
     else if (o.riding != null) {
       var on = o.legs.filter(function (l) { return l.on; })[0], left = Math.max(0, on.arr - Math.floor(S.result.now));
       var past = (S.me[legKey(o.legs.indexOf(on))] || {}).past;
@@ -1730,7 +1739,7 @@
     return h('div', { class: 'trip-head' }, back, h('div', { class: 'th-main' },
       h('div', { class: 'th-r1' }, h('h2', { text: main }), !side ? null : S.result.when && !started ? h('button', { class: 'th-in th-day', type: 'button', 'aria-haspopup': 'dialog', onClick: openWhen }, side) : h('span', { class: 'th-in', text: side })),
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
-      o.doubt && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
+      o.doubt && !o.gone && o.riding == null && !o.done ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
       o.last && !(o.doubt && o.doubt.last) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t(dayKey('warn.last'))) : null,
       !o.gone && !o.done && dueText(o) ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: dueText(o) })) : null,
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),
@@ -2185,15 +2194,23 @@
     updateLiveLines();
     needTraffic();
   }
-  // Within 350 m of its first stop a bus is waiting to leave, wherever it's parked. Once it has moved on 60 m along its road from where it stood it has
-  // left, unless it settles down there again.
+  // Within 350 m of its first stop a bus is waiting to leave, wherever it's parked. It has left once it has moved 70 m from where it stood and further from
+  // the stop, from 2 minutes before its time on; not when it only pulls up to the stop, or settles down again. (178 departures, 29-30 Dec 2026: noticed
+  // 0.8 minutes after it moved off instead of 1.8, and wrong 4 times.)
   function waitingAt(b, first) {
-    var id = b.bus_id, w = live.wait[id], near = MP.haversine(b, first) <= START_M;
-    if (!near) { delete live.wait[id]; return false; }
-    if (!w || w.dir !== b.direction_id) w = live.wait[id] = { dir: b.direction_id, lat: b.lat, lng: b.lng, along: b.along, t: b.timestamp, left: false };
-    else if (MP.haversine(b, w) <= 60) { if (b.timestamp - w.t >= 180000) w.left = false; }
-    else w = live.wait[id] = { dir: w.dir, lat: b.lat, lng: b.lng, along: b.along, t: b.timestamp, left: w.left || (b.timestamp - w.t >= 60000 && b.along > w.along + 60) };
+    var id = b.bus_id, w = live.wait[id], far = MP.haversine(b, first), now = b.timestamp;
+    function spot(left) { return (live.wait[id] = { dir: b.direction_id, lat: b.lat, lng: b.lng, far: far, t: now, left: left }); }
+    if (far > START_M) { delete live.wait[id]; return false; }
+    if (!w || w.dir !== b.direction_id) w = spot(false);
+    else if (MP.haversine(b, w) > 70) w = spot(far > 40 && (w.left || (now - w.t >= 120000 && far > w.far + 20 && timeToGo(b, now))));
+    else if (now - w.t >= 120000) w.left = false;
     return !w.left;
+  }
+  // Is it 2 minutes or less to the departure the timetable gives this bus, or past it? Yes, too, when it gives none.
+  function timeToGo(b, now) {
+    var d = dirByLmt[b.direction_id], own = (d && TT.starts(d.route.id, d.key) || []).filter(function (s) { return s.plate === b.registration_number && Math.abs(s.t - now) < 40 * 60000; })
+      .sort(function (x, y) { return Math.abs(x.t - now) - Math.abs(y.t - now); })[0];
+    return !own || now > own.t - 120000;
   }
   // Too long ago to count on, read or no read.
   function forgetOld() {
