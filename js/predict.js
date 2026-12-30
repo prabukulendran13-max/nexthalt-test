@@ -22,7 +22,7 @@
   // Used until the tables say otherwise.
   var NUMBERS = {
     stop: 2 / 60,              // extra minutes for each stop on the way, on top of Google's driving time
-    start: 1,                  // extra minutes for getting going from the first stop
+    start: 1,                  // extra minutes for getting going from the first stop, on top of Google's driving time (bus times include it)
     leaves: 1.6,               // a bus moves off this long after its timetable start
     turn: 8,                   // least minutes at the end of the line before it goes back
     kmMins: 3.5,               // minutes a kilometre for a bus, where nothing has been recorded
@@ -113,7 +113,7 @@
       return b ? a / b : 1;
     }
     // Driving minutes for a stretch, and the fixed minutes for stops that go with it (already inside the usual bus times).
-    function road(key, from, to, hour, live, by) { return read(live, key) ? { m: drive(live[key], roads[key].L, from, to), stops: stops(key, from, to) * N.stop } : { m: usual(key, from, to, hour) * by, stops: 0 }; }
+    function road(key, from, to, hour, live, by) { return read(live, key) ? { m: drive(live[key], roads[key].L, from, to), stops: stops(key, from, to) * N.stop + (from > 0 ? 0 : N.start) } : { m: usual(key, from, to, hour) * by, stops: 0 }; }
     // The pace before looking at the buses: against usual bus times it is 1 by definition.
     function usualPace(live) { for (var k in live || {}) if (read(live, k)) return N.pace; return 1; }
 
@@ -124,7 +124,7 @@
         if (b.since == null || !roads[b.key]) return;
         var gone = b.since - N.leaves; if (gone > N.outFor) return;
         var d = road(b.key, 0, b.along, hour - gone / 60, live, by); if (d.m < N.least) return;
-        var r = (gone - N.start - d.stops) / d.m;
+        var r = (gone - d.stops) / d.m;
         if (r > N.odd[0] && r < N.odd[1]) { var w = d.m * (by === 1 || read(live, b.key) ? 1 : N.trust); Z.push([r, w]); W += w; }
       });
       return Z.length ? (middle(Z) * W + p0 * N.pull) / (W + N.pull) : p0;
@@ -136,7 +136,7 @@
       var by = scale(hour, live), p0 = usualPace(live), out = buses.map(function (b) {
         var c = {}, d; for (var k in b) c[k] = b[k];
         c.run = null; c.start = null; c.since = null;
-        if (roads[b.key]) { d = road(b.key, 0, b.along, hour - usual(b.key, 0, b.along, hour) / 60, live, by); c.run = p0 * d.m + d.stops + N.start; }
+        if (roads[b.key]) { d = road(b.key, 0, b.along, hour - usual(b.key, 0, b.along, hour) / 60, live, by); c.run = p0 * d.m + d.stops; }
         return c;
       }), level = 1;
       for (var round = 0; round < 3; round++) {
@@ -159,7 +159,7 @@
     function minutes(q) {
       var p = q.pace != null ? q.pace : pace(q.buses, q.hour, q.live), here = read(q.live, q.key), wait = q.leaves != null ? q.leaves : 0;
       var d = road(q.key, q.from, q.to, q.hour + wait / 60, q.live, here ? 1 : q.scale != null ? q.scale : scale(q.hour, q.live)), run = p * d.m + d.stops, R = here ? N.range.live : N.range.usual;
-      if (q.leaves != null) { R = here ? N.range.notLeftLive : N.range.notLeftUsual; run = q.to > q.from ? run + N.start : 0; }
+      if (q.leaves != null) { R = here ? N.range.notLeftLive : N.range.notLeftUsual; run = q.to > q.from ? run : 0; }
       var mid = wait + run;
       return { mid: mid, early: Math.max(0, mid - wide(R.early, run)), late: mid + wide(R.late, run), pace: p, live: here };
     }

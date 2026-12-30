@@ -107,7 +107,9 @@
    * buses: [{ id, key, from, t: [minutes at each stop], ghost }], stops before `from` are past.
    * q: { now, access: [{ id, m, min, mode, rupees }], egress: [same], home(stop) -> { min, rupees } by tuk,
    *      miss(slack, ahead, bus, stop number, first) -> chance, aboard: { bus: id, i: the next stop's number },
-   *      by: be there by this minute, instead of leaving as soon as you can after now }.
+   *      by: be there by this minute, instead of leaving as soon as you can after now,
+   *      safe(bus, stop number, ahead) -> minutes early to be at the first stop, at least, if there's time for it,
+   *      need(bus, stop number, ahead, walk) -> with fewer than this to spare you'd have to run for it: never planned on, only mentioned (rush) }.
    *
    *   leave(bus, stop)  the best ways on from there: go to the destination, or walk to a stop and take another bus
    *   ride(bus, stop)   the best ways if you get on there: ride to any later stop, pay the fare, then leave()
@@ -226,7 +228,7 @@
     var every = calls;
     if (q.by != null) { calls = {}; buses.forEach(function (b) { b._leave = []; }); scan(q.by); }
 
-    var R = { net: net, buses: buses, q: q, w: w, calls: calls, every: every, trips: [] };
+    var R = { net: net, buses: buses, q: q, w: w, calls: calls, every: every, trips: [] }, rushed = [];
     if (me) {                                                 // already on a bus
       riding(me, q.aboard.i - 1, q.now, true).forEach(function (y) {
         y.aboard = true;
@@ -234,7 +236,8 @@
       });
     }
     // Setting off: every bus you could get to, and how early to be there for it.
-    q.access.forEach(function (a) { (calls[a.id] || []).forEach(function (c) { c.ways.forEach(function (y) { var x = setOff(R, a, c, y); if (x) R.trips.push(x); }); }); });
+    q.access.forEach(function (a) { (calls[a.id] || []).forEach(function (c) { c.ways.forEach(function (y) { var x = setOff(R, a, c, y); if (x) (x.rush ? rushed : R.trips).push(x); }); }); });
+    if (!R.trips.length) R.trips = rushed;                    // running for it is the only way left: then it's worth saying
     R.trips.sort(function (x, y) { return x.cost - y.cost; });
     return R;
   }
@@ -245,13 +248,14 @@
     var w = R.w, min = endMin(a, w), spare = c.t - R.q.now - min, best = null, by = R.q.by, left = by != null ? by - arrival(y, w) : 0;
     if (spare < 0 || left < 0) return null;
     var odds = c.odds || (c.odds = []);                       // the chance of missing it, by minutes early: the same whichever way you go on
-    for (var k = 2, m = 0; k <= 30 && m >= (k === 2 ? 0 : (k - 1) / 2); k++) {      // from 1 minute to 15, by halves, or as much as there is
+    if (c.safe == null) c.safe = R.q.safe ? Math.max(2, Math.ceil(2 * R.q.safe(c.b, c.i, c.t - R.q.now))) : 2;
+    for (var k = c.safe, m = 0; k <= 30 && m >= (k === c.safe ? 0 : (k - 1) / 2); k++) {      // from what's safe (at least a minute) to 15, by halves, or as much as there is
       m = Math.min(spare, k / 2);
       var p = m < k / 2 ? chance(R.q, m, c, true) : odds[k] != null ? odds[k] : (odds[k] = chance(R.q, m, c, true));
       var cost = (by != null ? w.before * left : w.home * (spare - m)) + endCost(a, w) + w.early * m + (1 - p) * y.cost + p * c.missed.cost;
       if (!best || cost < best.cost) best = { cost: cost, m: m, p: p };
     }
-    return { cost: best.cost, leave: c.t - min - best.m, early: best.m, p: best.p, access: a, call: c, way: y, sig: y.sig };
+    return { cost: best.cost, leave: c.t - min - best.m, early: best.m, p: best.p, access: a, call: c, way: y, sig: y.sig, rush: !!R.q.need && spare < R.q.need(c.b, c.i, c.t - R.q.now, min) };
   }
 
   // When a way gets you there.

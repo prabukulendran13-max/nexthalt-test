@@ -125,7 +125,7 @@
     }
     function ask(to, w, access, egress, extra) {
       var s = span(w);
-      return Object.assign({ now: s.now, horizon: s.horizon, by: null, miss: board.miss, access: access, egress: egress,
+      return Object.assign({ now: s.now, horizon: s.horizon, by: null, miss: board.miss, safe: board.safe, need: board.need, access: access, egress: egress,
         home: function (id) { var t = tukFor(km(net.stops[id], to) * 1000); return { min: t.min, rupees: t.rupees }; } }, extra);
     }
     // Every trip there is, without a tuk (R) and with one (T). Nothing in the next few hours: looks to the end of the day before saying so.
@@ -220,6 +220,9 @@
     // before it if this one has a change you could miss, and whether anything later gets you there today at all.
     function dress(R, x, list, from, to, kind, was, setOff) {
       var o = view(R, x, from, to, kind, was, setOff);
+      // One you'd have to run for is only mentioned.
+      var hurry = list.filter(function (a) { return a.rush && a.call.t < x.call.t - 0.5; }).pop();
+      list = list.filter(function (a) { return !a.rush || a === x; });
       var good = list.filter(function (a) { return !list.some(function (b) { return b.leave > a.leave + 0.5 && end(b) <= end(a) + 0.5; }); });
       function brief(a) { return { id: a.call.b.id, leave: Math.floor(a.leave), dep: Math.floor(a.call.t), arrive: Math.round(end(a)) }; }
       o.later = good.filter(function (a) { return a.call.t > x.call.t + 0.5; }).slice(0, 3).map(brief);
@@ -227,6 +230,7 @@
         var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return !t.risks.some(function (r) { return tight(r, t, true); }); });
         if (calm.length) o.safer = brief(calm[calm.length - 1]);
       }
+      o.hurry = hurry ? brief(hurry) : null;
       o.last = !!R.full && !R.trips.some(function (y) { return y.leave > x.leave + 0.5; });
       return o;
     }
@@ -366,7 +370,7 @@
           if (mine) setOff = o.leave;
         }
       }
-      var low = list.slice().sort(function (a, b) { return a.cost - b.cost; })[0];
+      var low = list.slice().sort(function (a, b) { return a.rush - b.rush || a.cost - b.cost; })[0];
       x = mine && (setOff != null || o.pick || mine.cost <= low.cost + R.w.stay) ? mine : low;
       if (mine && x !== mine) keep.moved = null;
       if (!mine && !o.gone && want && !res.when) {                  // (no bus wanted: you asked for the suggested one back)
@@ -389,7 +393,7 @@
         d.shape = s;
         if (o.legs[0].type !== 'bus') { d.legs[0].mins = o.legs[0].mins; d.legs[0].arr = Math.min(d.dep, d.legs[0].dep + d.legs[0].mins); }
       }
-      Object.assign(o, { safer: null }, d, keep);
+      Object.assign(o, { safer: null, hurry: null }, d, keep);
     }
 
     function behind(legs) { return legs.map(function (l) { return l.on ? Object.assign({}, l, { on: false }) : l; }); }
@@ -409,7 +413,7 @@
       if (!x) return;
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(busLegs(o.legs)[at.leg])) }), v = r.v;
       v.legs[0] = Object.assign({}, o.legs[r.at], { arr: v.legs[0].arr, on: true, source: b.source, bus: v.legs[0].bus });
-      Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, gone: false, going: false, moved: null, last: false, later: [], safer: null, doubt: null, offer: null });
+      Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, gone: false, going: false, moved: null, last: false, later: [], safer: null, hurry: null, doubt: null, offer: null });
       // A clearly better way on from this bus, if there is one now, and no more of a gamble. Offered, never imposed.
       if (best && best.sig !== x.sig && x.cost - best.cost >= 5 && end(x) - end(best) >= 5 && worst(E.write(R, best)) <= Math.max(CALM, worst(E.write(R, x)))) o.offer = view(R, best, o.from, o.to, o.kind);
     }
@@ -424,7 +428,7 @@
       x = x || list[0];
       if (!x) { o.gone = true; return; }
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(next)) });
-      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, doubt: null });
+      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: null });
     }
 
     // Take the better way on: the trip becomes that one from this bus.

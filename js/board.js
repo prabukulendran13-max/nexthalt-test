@@ -11,6 +11,7 @@
 (function (root) {
   'use strict';
   var MIN = 60000, END = 120;            // this close to the last stop, a bus is there
+  var TOP = 10;                          // the most minutes early we'd ask anyone to be
   var LOOSE = 0.15;                      // chance a trip isn't run when no bus has been put on it yet (30-31 Dec 2026: 1 in 7 never got one)
 
   function make(net, P) {
@@ -33,7 +34,7 @@
         // The traffic now says less and less about later. From 45 minutes on: the usual bus times for that hour, slower or
         // faster by as much as buses are running now, fading to no difference two hours from now.
         if (q > 2) { p = pace * scale; p += (1 - p) * Math.min(1, (q * 15 - 30) / 90); by = 1; here = null; }
-        return prof[k] || (prof[k] = L.at.map(function (m, i) { return i ? N.start + P.minutes({ key: key, from: 0, to: m, hour: hour + q / 4, pace: p, live: here, scale: by }).mid : 0; }));
+        return prof[k] || (prof[k] = L.at.map(function (m, i) { return i ? P.minutes({ key: key, from: 0, to: m, hour: hour + q / 4, pace: p, live: here, scale: by }).mid : 0; }));
       }
 
       // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each. Until it has passed a stop
@@ -86,7 +87,21 @@
       if (bus.how === 'timetable') sd *= 1.2;             // no live buses at all: about that much wider
       return root.Engine.above(slack / Math.max(0.4, sd));
     }
-    return { build: build, miss: miss };
+    // How early to be at your first stop so as never to miss the bus: earlier the further away it still is. Of the buses that really
+    // came on 30 Dec 2026, 1 in 500 came before this (15,000 predictions, up to 20 minutes ahead); no more than TOP, or the wait would
+    // be long. Beyond that the time to leave moves later as the bus gets nearer.
+    function safe(bus, i, ahead) {
+      if (bus.due != null && i === 0) return Math.min(TOP, Math.max(2, bus.t[0] - (bus.due - 1)));      // it can leave from a minute before its time
+      return Math.max(2.5, Math.min(TOP, 2.2 * Math.sqrt(over(bus, i, ahead)) - 1.3));
+    }
+    function over(bus, i, ahead) { return Math.max(0, bus.live ? ahead : Math.max(3, bus.t[i] - bus.t[0])); }     // minutes of driving in which it can gain time
+    // With less than this in hand (1 in 100 came before it) you'd have to run. At the stop already: only that it isn't passing right now.
+    function need(bus, i, ahead, walk) {
+      if (!(walk > 0)) return bus.due != null && i === 0 ? 0 : 1;
+      if (bus.due != null && i === 0) return Math.max(1, bus.t[0] - (bus.due - 1));
+      return Math.max(2, Math.min(TOP - 2, 1.87 * Math.sqrt(over(bus, i, ahead)) - 1.25));
+    }
+    return { build: build, miss: miss, safe: safe, need: need };
   }
 
   var api = { make: make };

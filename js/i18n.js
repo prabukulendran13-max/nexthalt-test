@@ -15,6 +15,8 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "opt.hurry": "One at {time} too, if you hurry",
+    "go.hurry": "Or hurry now for the {time} {route}, arrive {arrive}",
     "why.later": "Leave {time} later",
     "when.title": "When are you going?",
     "when.now": "Leave now",
@@ -355,6 +357,8 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "opt.hurry": "ඉක්මන් වුවහොත් {time} ටත් එකක් ඇත",
+    "go.hurry": "නැතහොත් ඉක්මනින් {time} {route} බසයට යන්න, ළඟා වන්නේ {arrive} ට",
     "why.later": "{time}ක් පසුව පිටත් වන්න",
     "when.title": "ඔබ යන්නේ කවදාද?",
     "when.now": "දැන් පිටත් වන්න",
@@ -704,6 +708,8 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "opt.hurry": "விரைந்தால் {time}க்கும் ஒன்று உண்டு",
+    "go.hurry": "அல்லது {time} {route} பேருந்துக்கு இப்போதே விரையுங்கள், சேரும் நேரம் {arrive}",
     "why.later": "{time} தாமதமாகப் புறப்படலாம்",
     "when.title": "எப்போது செல்கிறீர்கள்?",
     "when.now": "இப்போது புறப்படு",
