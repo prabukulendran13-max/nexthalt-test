@@ -857,7 +857,14 @@
     if (when && !when.by && when.day + when.min * 60000 <= Date.now()) when = S.when = null;
     S.view = 'loading'; S.sel = -1; S.result = null; S.editing = false;
     renderPanel(); setSheet('peek');
-    var r = await TR.plan(from, to, when);
+    var r;
+    try { r = await TR.plan(from, to, when); } catch (e) {
+      console.error(e);
+      track('plan-error', { what: String(e && e.message).slice(0, 80) });
+      if (seq !== planSeq) return;
+      S.view = 'home'; renderPanel(); toast(t('toast.planFailed'), 6000);          // never left waiting
+      return;
+    }
     if (seq !== planSeq || !S.from || !S.to) return;
     S.result = r;
     S.open = {}; S.depLeg = null; S.ride = {}; S.seen = {}; S.done = {}; S.notOn = {}; S.me = {};
@@ -1582,10 +1589,13 @@
       side = ahead ? dayWord(ahead.day) : o.gone || wait < 1 ? '' : t('time.in', { time: whole(mins(wait)) });
     }
     sum = o.done ? [] : [t('go.arrive', { time: clock(o.arrive) }), started ? null : mins(o.mins), o.direct ? null : price(o)].filter(Boolean);
+    // The further off a bus is, the more its time can still move.
+    var hint = started || o.gone || o.direct ? '' : S.result.ahead > 0 ? t('go.checkDay') : o.leave - S.result.now >= 20 ? t('go.check', { time: clock(o.leave - 10) }) : '';
     var next = !started && o.later[0], sooner = o.pick && !started, gone = o.moved && o.moved.why === 'gone' && busByReg(o.moved.bus && o.moved.bus.reg);
     return h('div', { class: 'trip-head' }, back, h('div', { class: 'th-main' },
       h('div', { class: 'th-r1' }, h('h2', { text: main }), side ? h('span', { class: 'th-in', text: side }) : null),
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
+      hint ? h('div', { class: 'th-hint', text: hint }) : null,
       o.doubt && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
       o.last && !(o.doubt && o.doubt.last) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t('warn.last')) : null,
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),

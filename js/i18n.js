@@ -15,6 +15,9 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "toast.planFailed": "Something went wrong with that search. Please try again.",
+    "go.check": "Look again at {time}: the bus may come a little sooner or later.",
+    "go.checkDay": "Look again on the day: live times start then.",
     "opt.hurry": "One at {time} too, if you hurry",
     "go.hurry": "Or hurry now for the {time} {route}, arrive {arrive}",
     "why.later": "Leave {time} later",
@@ -357,6 +360,9 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "toast.planFailed": "එම සෙවීමේ යම් දෝෂයක් විය. නැවත උත්සාහ කරන්න.",
+    "go.check": "{time} ට නැවත බලන්න: බසය ටිකක් කලින් හෝ පසුව පැමිණිය හැක.",
+    "go.checkDay": "එදින නැවත බලන්න: සජීවී වේලාවන් එවිට ආරම්භ වේ.",
     "opt.hurry": "ඉක්මන් වුවහොත් {time} ටත් එකක් ඇත",
     "go.hurry": "නැතහොත් ඉක්මනින් {time} {route} බසයට යන්න, ළඟා වන්නේ {arrive} ට",
     "why.later": "{time}ක් පසුව පිටත් වන්න",
@@ -708,6 +714,9 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "toast.planFailed": "அந்தத் தேடலில் ஏதோ தவறு நேர்ந்தது. மீண்டும் முயற்சிக்கவும்.",
+    "go.check": "{time}க்கு மீண்டும் பாருங்கள்: பேருந்து சற்று முன்னதாகவோ தாமதமாகவோ வரலாம்.",
+    "go.checkDay": "அன்று மீண்டும் பாருங்கள்: நேரலை நேரங்கள் அப்போது தொடங்கும்.",
     "opt.hurry": "விரைந்தால் {time}க்கும் ஒன்று உண்டு",
     "go.hurry": "அல்லது {time} {route} பேருந்துக்கு இப்போதே விரையுங்கள், சேரும் நேரம் {arrive}",
     "why.later": "{time} தாமதமாகப் புறப்படலாம்",

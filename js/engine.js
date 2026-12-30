@@ -222,10 +222,12 @@
       var ways = riding(b, i, e.t);
       if (!ways.length) return;
       var list = calls[stop] || (calls[stop] = []);
-      list.push({ t: e.t, b: b, i: i, ways: ways, odds: e.odds || (e.odds = []), missed: limit == null ? e.missed = afterMiss(list, list.length - 1, e.t, q.home(stop), w) : e.missed });
+      list.push({ t: e.t, b: b, i: i, ways: ways, odds: e.odds || (e.odds = []), missed: limit == null ? e.missed = afterMiss(list, list.length - 1, e.t, q.home(stop), w) : e.missed || (e.missed = afterMiss(every[stop] || [], later(every[stop] || [], e.t) - 1, e.t, q.home(stop), w)) });
     }); }
+    function later(list, t) { var f = 0; while (f < list.length && list[f].t > t) f++; return f; }      // latest first: how many calls come after t
+    var every = null;
     scan(null);
-    var every = calls;
+    every = calls;
     if (q.by != null) { calls = {}; buses.forEach(function (b) { b._leave = []; }); scan(q.by); }
 
     var R = { net: net, buses: buses, q: q, w: w, calls: calls, every: every, trips: [] }, rushed = [];
