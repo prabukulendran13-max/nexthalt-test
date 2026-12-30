@@ -62,10 +62,11 @@
     });
     ways.forEach(function (w) { w.cost = w.complete ? w.arrive + w.wait : 1e6 + w.boards[i].at; });
     ways.sort(function (a, b) { return a.cost - b.cost || b.leave - a.leave; });
-    // Drop a way that leaves no later than another and gets there no sooner.
+    // Drop a way that leaves no later than another and gets there no sooner, unless that one has a tight
+    // change and this one has time to spare.
     return ways.filter(function (a) {
       return !a.complete || !ways.some(function (b) {
-        return b !== a && b.complete && b.leave >= a.leave && b.arrive <= a.arrive && (b.leave > a.leave || b.arrive < a.arrive);
+        return b !== a && b.complete && !(b.tight && !a.tight) && b.leave >= a.leave && b.arrive <= a.arrive && (b.leave > a.leave || b.arrive < a.arrive);
       });
     });
   }
