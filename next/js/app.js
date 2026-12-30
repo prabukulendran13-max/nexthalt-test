@@ -860,10 +860,10 @@
     track('trip-planned', { from: pointKind(from), to: pointKind(to), options: r.all.filter(function (o) { return !o.direct; }).length });
     renderPanel(); body.scrollTop = 0;
     refreshMap();
-    if (!r.all.some(function (o) { return !o.direct; })) deadEnd(r);
+    if (!r.all.some(function (o) { return o.kind === 'bus'; })) deadEnd(r);
   }
 
-  // Nothing to offer: say why, and what would work. Tomorrow's first bus if today's have gone, else how far the nearest stop is.
+  // Nothing by bus alone: say why, and what would work. Tomorrow's first bus if today's have gone, else how far the nearest stop is.
   async function deadEnd(r) {
     r.dead = TR.why(r.from, r.to);
     if (r.dead.what === 'none') {
@@ -1346,7 +1346,7 @@
   function footLine() {
     // Short on purpose: how times are worked out is in About.
     return h('div', { class: 'footnote' }, t('foot.short', { date: asAt() }), ' ',
-      h('a', { href: OFFICIAL_MAP, target: '_blank', rel: 'noopener' }, t('foot.officialMap')), ' ',
+      h('a', { href: OFFICIAL_MAP, target: '_blank', rel: 'noopener' }, t('foot.officialMap')), ' · ',
       h('a', { href: '#', onClick: function (e) { e.preventDefault(); openAbout(); } }, t('foot.about')));
   }
 
@@ -1403,7 +1403,7 @@
       h('h2', { class: 'lh-title', text: r.all.length ? t('results.ways', { n: r.all.length - extra.length }) : pointName(r.from) + ' → ' + pointName(r.to) }),
       h('span', { class: 'lh-now', text: t('results.now', { time: clockNow(r.now) }) })));
     if (!bus.some(function (o) { return !o.direct; })) append(body, deadNote(r));
-    else append(body, liveNote());
+    append(body, r.all.length ? liveNote() : null);
     append(body, bus.map(card));
     if (extra.length && S.open.extra) append(body, extra.map(card));
     else if (extra.length) append(body, h('button', { class: 'more-ways', type: 'button', onClick: function () { track('more-ways'); S.open.extra = true; renderPanel(); } }, t('results.more'), icon('expand_more')));
@@ -1468,14 +1468,14 @@
       h('div', { class: 'th-r1' }, h('h2', { text: main }), side ? h('span', { class: 'th-in', text: side }) : null),
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
       o.doubt && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
-      o.last && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t('warn.last')) : null,
+      o.last && !(o.doubt && o.doubt.last) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t('warn.last')) : null,
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: t('warn.gone', { route: o.moved.route, time: clock(o.moved.dep) }) }),
         gone ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { onBus(o, gone); } }, t('go.onIt')) : null) : null,
-      sooner ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, null); } }, t('go.back'), icon('chevron_right')) : null,
+      sooner ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, null); } }, h('span', { text: t('go.back') }), icon('chevron_right')) : null,
       next ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, next.id); } },
-        t(ownStop(o) ? 'go.laterStop' : 'go.later', { leave: clock(next.leave), arrive: clock(next.arrive) }), icon('chevron_right')) : null,
+        h('span', { text: t(ownStop(o) ? 'go.laterStop' : 'go.later', { leave: clock(next.leave), arrive: clock(next.arrive) }) }), icon('chevron_right')) : null,
       o.offer ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { TR.switchTo(o); refreshView(); refreshMap(); } },
-        t('go.offer', { stop: stopName(o.offer.legs[0].alight), routes: o.offer.routes.slice(1).join(', '), time: clock(o.offer.arrive) }), icon('chevron_right')) : null));
+        h('span', { text: t('go.offer', { stop: stopName(o.offer.legs[0].alight), routes: o.offer.routes.slice(1).join(', '), time: clock(o.offer.arrive) }) }), icon('chevron_right')) : null));
   }
   // "I'm on it": your word for it, so the trip follows that bus from here.
   function onBus(o, b) {

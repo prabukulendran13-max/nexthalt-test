@@ -257,6 +257,8 @@
       return res;
     }
 
+    function behind(legs) { return legs.map(function (l) { return l.on ? Object.assign({}, l, { on: false }) : l; }); }
+
     // On a bus: the rest of the trip, planned from that bus. What's behind you stays as it was.
     function onward(o, w, ride) {
       var L = o.whole || o.shape, b = w.filter(function (x) { return ride.bus ? x.reg === ride.bus && x.key === ride.key : x.id === 'you'; })[0], tuk = o.kind === 'tuk';
@@ -266,7 +268,7 @@
       if (!x) return;
       var v = view(R, x, o.from, o.to, o.kind), at = o.legs.length - v.legs.length;
       v.legs[0] = Object.assign({}, o.legs[at], { arr: v.legs[0].arr, on: true, live: b.live, bus: v.legs[0].bus });
-      Object.assign(o, { whole: L, riding: ride.leg, waiting: null, legs: o.legs.slice(0, at).concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, risky: v.risky, gone: false, moved: null, last: false, later: [] });
+      Object.assign(o, { whole: L, riding: ride.leg, waiting: null, legs: behind(o.legs.slice(0, at)).concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, risky: v.risky, gone: false, moved: null, last: false, later: [] });
       // A clearly better way on from this bus, if there is one now: offered, never imposed.
       o.offer = best && best.sig !== x.sig && x.cost - best.cost >= 5 && end(x) - end(best) >= 5 ? view(R, best, o.from, o.to, o.kind) : null;
     }
@@ -282,7 +284,7 @@
       R.full = full(w);
       if (!x) { o.gone = true; return; }
       var v = view(R, x, o.from, o.to, o.kind), at = o.legs.length - v.legs.length;
-      Object.assign(o, { whole: L, riding: null, waiting: ride.leg, offer: null, legs: o.legs.slice(0, at).concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, risky: v.risky, gone: false, moved: moved, last: false, later: [] });
+      Object.assign(o, { whole: L, riding: null, waiting: ride.leg, offer: null, legs: behind(o.legs.slice(0, at)).concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, risky: v.risky, gone: false, moved: moved, last: false, later: [] });
     }
 
     // Take the better way on: the trip becomes that one from this bus.
