@@ -101,7 +101,11 @@
     function find(from, to, w, kind) {
       var tuk = kind === 'tuk', a = ends(from, false, tuk), b = ends(to, true, tuk), R = E.search(net, w, ask(to, w, a, b)), all = full(w);
       if (!all && !R.trips.length && a.length && b.length) { R = E.search(net, w, ask(to, w, a, b, { horizon: w.end - w.now + 1 })); all = true; }
-      if (tuk) R.trips = R.trips.filter(function (x) { return x.access.mode === 'tuk' || lastOff(x).walk.end.mode === 'tuk'; });
+      // With a tuk, that is: but for the smaller part of the way. Further than that, you'd simply take one all the way.
+      if (tuk) {
+        var most = km(from, to) * 1000 * 0.5;
+        R.trips = R.trips.filter(function (x) { var z = lastOff(x).walk.end, m = (x.access.mode === 'tuk' ? x.access.m : 0) + (z.mode === 'tuk' ? z.m : 0); return m > 0 && m <= most; });
+      }
       R.full = all;                                                 // it ran to the end of service, so "no more" and "last" can be said
       return R;
     }

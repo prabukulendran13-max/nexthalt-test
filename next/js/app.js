@@ -414,10 +414,13 @@
       content: h('div', { class: 'stop-dot trip', style: 'border-color:' + color }) });
   }
 
-  function fitTo(points, closest) {
+  function fitTo(points) {
     if (!G.ok || !points.length) return;
     var b = new google.maps.LatLngBounds();
     points.forEach(function (p) { b.extend(p); });
+    // One place, or a few close together: some streets around them, not a doorstep.
+    var c = b.getCenter(), size = b.toSpan();
+    if (Math.max(size.lat(), size.lng()) < 0.006) [-0.003, 0.003].forEach(function (d) { b.extend({ lat: c.lat() + d, lng: c.lng() + d }); });
     var pad;
     if (mobileMQ.matches) {
       var top = $('#search').getBoundingClientRect().bottom + 16;
@@ -427,7 +430,6 @@
       pad = { top: 48, bottom: 48, left: $('#sidebar').getBoundingClientRect().width + 48, right: 64 };
     }
     G.map.fitBounds(b, pad);
-    if (closest) google.maps.event.addListenerOnce(G.map, 'idle', function () { if (G.map.getZoom() > closest) G.map.setZoom(closest); });
   }
 
   // Laptop: the whole network. Phone: central Colombo (stops within ~10 km of Borella),
@@ -467,7 +469,7 @@
       networkMode('all');
       endpointMarkers(S.from, S.to);
       var pts = [S.from, S.to].filter(Boolean);
-      if (!opts.keepView && pts.length === 2) fitTo(pts.map(function (p) { return { lat: p.lat, lng: p.lng }; }), 15);
+      if (!opts.keepView && pts.length === 2) fitTo(pts.map(function (p) { return { lat: p.lat, lng: p.lng }; }));
       else if (!opts.keepView && pts.length === 1) { G.map.panTo(pts[0]); if (G.map.getZoom() < 14) G.map.setZoom(14); }
     }
   }
@@ -501,7 +503,7 @@
     if (S.view === 'detail' && mobileMQ.matches && sheetState === 'steps' && first && j.riding == null) {
       var near = [S.result.from, net.stops[first.board]];
       if (bus && MP.haversine(bus, near[1]) < 6000) near.push(bus);
-      fitTo(near.map(function (p) { return { lat: p.lat, lng: p.lng }; }), 16);
+      fitTo(near.map(function (p) { return { lat: p.lat, lng: p.lng }; }));
     } else fitTo(all.concat([S.result.from, S.result.to]));
   }
 
