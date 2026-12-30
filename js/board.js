@@ -30,7 +30,7 @@
       function run(key, from, to, at) { return P.minutes({ key: key, from: from, to: to, hour: at, pace: pace, live: traffic, scale: scale }).mid; }
       // Minutes from the first stop to each stop, for a bus leaving about then (worked out once per quarter of an hour).
       function profile(key, leaves) {
-        var q = Math.max(0, Math.round((leaves - now) / 15)), k = key + q, L = net.lines[key], p = pace, by = scale, here = traffic;
+        var q = Math.round((leaves - now) / 15), k = key + q, L = net.lines[key], p = pace, by = scale, here = traffic;
         // The traffic now says less and less about later. From 45 minutes on: the usual bus times for that hour, slower or
         // faster by as much as buses are running now, fading to no difference two hours from now.
         if (q > 2) { p = pace * scale; p += (1 - p) * Math.min(1, (q * 15 - 30) / 90); by = 1; here = null; }
@@ -60,7 +60,7 @@
       Object.keys(net.lines).forEach(function (key) {
         var L = net.lines[key], c = {};
         if (!x.live) return (x.starts[key] || []).forEach(function (s) {
-          var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, Math.max(now, leaves)), from = 0;
+          var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, leaves), from = 0;
           if (leaves + m[m.length - 1] < now) return;
           while (leaves + m[from] < now) from++;
           out.push({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', ghost: x.loose && x.loose[key] ? LOOSE : N.miss.never, t: m.map(function (r) { return leaves + r; }) });

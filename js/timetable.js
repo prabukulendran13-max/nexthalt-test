@@ -32,7 +32,7 @@
   // days: 0 = today, 1 = tomorrow, up to a week. Resolves to true when something new came.
   function load(route, days) {
     var k = key(route.id, days), g = got[k] || (got[k] = {}), now = Date.now(), start = dayStart(now) + (days || 0) * DAY;
-    if (g.loading || (g.dirs && now - g.at < KEEP) || now - g.tried < RETRY) return g.loading || Promise.resolve(false);
+    if (g.loading || (g.at && now - g.at < KEEP) || now - g.tried < RETRY) return g.loading || Promise.resolve(false);
     g.tried = now;
     return (g.loading = fetch(URL + '?route=' + encodeURIComponent(route.id) + '&date=' + dayName(start)).then(function (r) {
       if (!r.ok) throw new Error('timetable ' + r.status);
@@ -52,7 +52,8 @@
       g.loose = !j.data.roster_published || (all > 0 && set < all / 2);
       Object.keys(dirs).forEach(function (d) { dirs[d] = dirs[d].filter(function (s) { return g.loose || s.plate; }).sort(function (a, b) { return a.t - b.t || (a.plate ? 0 : 1) - (b.plate ? 0 : 1); })
         .filter(function (s, i, l) { return s.plate || !i || l[i - 1].t !== s.t; }); });      // a trip is often listed twice, once without a bus
-      g.dirs = dirs; g.at = Date.now(); g.loading = null;
+      g.empty = !all && !j.data.roster_published;                    // nothing said yet about that day: not the same as no buses
+      g.dirs = g.empty ? null : dirs; g.at = Date.now(); g.loading = null;
       return true;
     }).catch(function (e) { console.warn(e); g.loading = null; return false; }));
   }
@@ -64,7 +65,9 @@
   }
 
   // Are that day's buses for the route still to be settled?
-  function loose(routeId, days) { var g = got[key(routeId, days)]; return !!(g && g.loose); }
+  function loose(routeId, days) { var g = got[key(routeId, days)]; return !!(g && (g.loose || g.empty)); }
+  // Has Lanka Metro answered about that day at all?
+  function known(routeId, days) { var g = got[key(routeId, days)]; return !!(g && g.at); }
 
-  window.Timetable = { load: load, starts: starts, loose: loose, dayStart: dayStart, dayName: dayName, DAY: DAY };
+  window.Timetable = { load: load, starts: starts, loose: loose, known: known, dayStart: dayStart, dayName: dayName, DAY: DAY };
 })();

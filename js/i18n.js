@@ -15,6 +15,15 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "toast.changed": "Those times have changed. Here are the trips now.",
+    "over.soonest": "The soonest arrives {time}.",
+    "warn.lastDay": "This is the last one we can find that day.",
+    "warn.lostDay": "Miss it and there may be no other way that day.",
+    "warn.ifnotLostDay": "If it doesn't, there may be no other way that day.",
+    "dead.tukDay": "No buses for this trip that day without a tuk.",
+    "moved.off": "The {time} {route} isn't running after all. This is the next one.",
+    "moved.past": "It's past {time}, when the {route} was due. This is the next one.",
+    "stop.noteUsual": "Usual times: Lanka Metro's own for this day aren't in yet.",
     "own.home": "Home",
     "own.work": "Work",
     "own.add.home": "Set your home",
@@ -77,7 +86,7 @@
     "stop.times": "Bus times",
     "stop.none": "No buses this day.",
     "stop.noneLeft": "No more buses today.",
-    "stop.last": "Buses finish here. Nobody gets on at this stop.",
+    "stop.last": "Buses finish here. None start from this stop.",
     "stop.noteToday": "Green times are from live buses. The rest go by the timetable.",
     "stop.noteDay": "Timetable times. Live times start on the day.",
     "search.from": "Your location",
@@ -367,6 +376,15 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "toast.changed": "එම වේලාවන් වෙනස් වී ඇත. දැන් ඇති ගමන් මේවා.",
+    "over.soonest": "ඉක්මනින්ම ළඟා වන්නේ {time} ට.",
+    "warn.lastDay": "එදින අපට හමු වන අවසන් එක මෙයයි.",
+    "warn.lostDay": "එය මග හැරුණොත් එදින වෙනත් ක්‍රමයක් නොතිබිය හැක.",
+    "warn.ifnotLostDay": "එය නොපැමිණියහොත් එදින වෙනත් ක්‍රමයක් නොතිබිය හැක.",
+    "dead.tukDay": "ත්‍රීරෝදයක් නොමැතිව එදින මෙම ගමනට බස් නැත.",
+    "moved.off": "{time} {route} බසය ධාවනය නොවේ. මේ ඊළඟ එකයි.",
+    "moved.past": "{route} බසය නියමිතව තිබූ {time} පසු වී ඇත. මේ ඊළඟ එකයි.",
+    "stop.noteUsual": "සුපුරුදු වේලාවන්: මෙම දිනයට ලංකා මෙට්‍රෝ වේලාවන් තවම ලැබී නැත.",
     "own.home": "නිවස",
     "own.work": "රැකියාව",
     "own.add.home": "ඔබේ නිවස සකසන්න",
@@ -429,7 +447,7 @@
     "stop.times": "බස් වේලාවන්",
     "stop.none": "මෙම දිනයේ බස් නැත.",
     "stop.noneLeft": "අද තවත් බස් නැත.",
-    "stop.last": "බස් මෙතැනින් අවසන් වේ. මෙම නැවතුමෙන් නැගිය නොහැක.",
+    "stop.last": "බස් මෙතැනින් අවසන් වේ. මෙතැනින් ආරම්භ වන බස් නැත.",
     "stop.noteToday": "කොළ පාට වේලාවන් සජීවී බස් වලින්. අනෙක්වා කාලසටහනට අනුව.",
     "stop.noteDay": "කාලසටහනේ වේලාවන්. සජීවී වේලාවන් එදින ආරම්භ වේ.",
     "search.from": "ඔබ සිටින තැන",
@@ -728,6 +746,15 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "toast.changed": "அந்த நேரங்கள் மாறிவிட்டன. இப்போதுள்ள பயணங்கள் இவை.",
+    "over.soonest": "மிக விரைவாக {time}க்குச் சேரும்.",
+    "warn.lastDay": "அன்று நாங்கள் கண்டறிந்த கடைசிப் பேருந்து இது.",
+    "warn.lostDay": "அதைத் தவறவிட்டால் அன்று வேறு வழி இல்லாமல் போகலாம்.",
+    "warn.ifnotLostDay": "அது வராவிட்டால் அன்று வேறு வழி இல்லாமல் போகலாம்.",
+    "dead.tukDay": "ஆட்டோ இல்லாமல் அன்று இந்தப் பயணத்திற்குப் பேருந்துகள் இல்லை.",
+    "moved.off": "{time} {route} பேருந்து இயங்கவில்லை. இது அடுத்தது.",
+    "moved.past": "{route} வரவேண்டிய {time} கடந்துவிட்டது. இது அடுத்தது.",
+    "stop.noteUsual": "வழக்கமான நேரங்கள்: இந்த நாளுக்கான லங்கா மெட்ரோ நேரங்கள் இன்னும் வரவில்லை.",
     "own.home": "வீடு",
     "own.work": "பணியிடம்",
     "own.add.home": "உங்கள் வீட்டை அமைக்கவும்",
@@ -790,7 +817,7 @@
     "stop.times": "பேருந்து நேரங்கள்",
     "stop.none": "இந்த நாளில் பேருந்துகள் இல்லை.",
     "stop.noneLeft": "இன்று வேறு பேருந்துகள் இல்லை.",
-    "stop.last": "பேருந்துகள் இங்கு முடிகின்றன. இந்த நிறுத்தத்தில் ஏற முடியாது.",
+    "stop.last": "பேருந்துகள் இங்கு முடிகின்றன. இங்கிருந்து எதுவும் புறப்படாது.",
     "stop.noteToday": "பச்சை நேரங்கள் நேரலைப் பேருந்துகளிலிருந்து. மற்றவை கால அட்டவணைப்படி.",
     "stop.noteDay": "கால அட்டவணை நேரங்கள். நேரலை நேரங்கள் அன்றே தொடங்கும்.",
     "search.from": "உங்கள் இருப்பிடம்",
