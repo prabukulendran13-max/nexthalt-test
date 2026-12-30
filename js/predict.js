@@ -92,14 +92,15 @@
 
     function stops(key, from, to) { var at = roads[key].at, n = 0; for (var i = 0; i < at.length; i++) if (at[i] > from + 15 && at[i] < to - 15) n++; return n; }
 
-    // The usual bus minutes over a stretch (stops included), for a bus at `from` at that hour; each section at the hour it gets there.
+    // The usual bus minutes over a stretch (stops and getting going included), for a bus at `from` at that hour; each section at the hour
+    // it gets there. still: every section as it is at that one hour, to set beside a reading of the traffic at one moment.
     // T.usual = { hours: [5, 6, ...], key: [[seconds per section] per hour] }. Not in the tables: plain kilometres.
-    function usual(key, from, to, hour) {
+    function usual(key, from, to, hour, still) {
       var u = T.usual && T.usual[key];
       if (!u) return (to - from) / 1000 * N.kmMins;
       var H = T.usual.hours, n = u[0].length, w = roads[key].L / n, m = 0;
       for (var s = Math.max(0, Math.floor(from / w)); s < n && s * w < to; s++) {
-        var h = hour + m / 60, i = 1, f, a = Math.max(from, s * w), b = Math.min(to, (s + 1) * w);
+        var h = still ? hour : hour + m / 60, i = 1, f, a = Math.max(from, s * w), b = Math.min(to, (s + 1) * w);
         while (i < H.length - 1 && h > H[i]) i++;
         f = H.length > 1 ? Math.max(0, Math.min(1, (h - H[i - 1]) / (H[i] - H[i - 1]))) : 0;
         if (b > a) m += (u[i - 1][s] * (1 - f) + (H.length > 1 ? u[i][s] * f : 0)) * (b - a) / w / 60;
@@ -109,11 +110,17 @@
     function read(live, key) { return !!(live && live[key] && roads[key]); }
     // Google minutes now for each usual bus minute, on the roads with a live reading: puts the other roads on the same scale.
     function scale(hour, live) {
-      var a = 0, b = 0; for (var k in live || {}) if (roads[k] && live[k]) { a += drive(live[k], roads[k].L, 0, roads[k].L); b += usual(k, 0, roads[k].L, hour); }
+      var a = 0, b = 0; for (var k in live || {}) if (roads[k] && live[k]) { a += drive(live[k], roads[k].L, 0, roads[k].L); b += usual(k, 0, roads[k].L, hour, true); }
       return b ? a / b : 1;
     }
-    // Driving minutes for a stretch, and the fixed minutes for stops that go with it (already inside the usual bus times).
-    function road(key, from, to, hour, live, by) { return read(live, key) ? { m: drive(live[key], roads[key].L, from, to), stops: stops(key, from, to) * N.stop + (from > 0 ? 0 : N.start) } : { m: usual(key, from, to, hour) * by, stops: 0 }; }
+    // Minutes for a stretch before the pace, for a bus at `from` at that hour, and the fixed ones that go with them. The usual bus times have
+    // the stops and getting going in them; Google's reading doesn't. And that is the traffic at `now`: it's made slower or faster by as much as
+    // that road usually is by the time the bus gets there, because the rush builds up while you ride.
+    function road(key, from, to, hour, live, by, now) {
+      if (!read(live, key)) return { m: usual(key, from, to, hour) * by, stops: 0 };
+      var at = usual(key, from, to, now, true);
+      return { m: drive(live[key], roads[key].L, from, to) * (at ? usual(key, from, to, hour) / at : 1), stops: stops(key, from, to) * N.stop + (from > 0 ? 0 : N.start) };
+    }
     // The pace before looking at the buses: against usual bus times it is 1 by definition.
     function usualPace(live) { for (var k in live || {}) if (read(live, k)) return N.pace; return 1; }
 
@@ -123,7 +130,7 @@
       (buses || []).forEach(function (b) {
         if (b.since == null || !roads[b.key]) return;
         var gone = b.since - N.leaves; if (gone > N.outFor) return;
-        var d = road(b.key, 0, b.along, hour - gone / 60, live, by); if (d.m < N.least) return;
+        var d = road(b.key, 0, b.along, hour - gone / 60, live, by, hour); if (d.m < N.least) return;
         var r = (gone - d.stops) / d.m;
         if (r > N.odd[0] && r < N.odd[1]) { var w = d.m * (by === 1 || read(live, b.key) ? 1 : N.trust); Z.push([r, w]); W += w; }
       });
@@ -136,7 +143,7 @@
       var by = scale(hour, live), p0 = usualPace(live), out = buses.map(function (b) {
         var c = {}, d; for (var k in b) c[k] = b[k];
         c.run = null; c.start = null; c.since = null;
-        if (roads[b.key]) { d = road(b.key, 0, b.along, hour - usual(b.key, 0, b.along, hour) / 60, live, by); c.run = p0 * d.m + d.stops; }
+        if (roads[b.key]) { d = road(b.key, 0, b.along, hour - usual(b.key, 0, b.along, hour) / 60, live, by, hour); c.run = p0 * d.m + d.stops; }
         return c;
       }), level = 1;
       for (var round = 0; round < 3; round++) {
@@ -155,10 +162,10 @@
     }
 
     // Minutes for a bus at `from` to reach `to`. q.leaves = minutes until it sets off, when it hasn't yet (then from = 0).
-    // q.pace saves working the pace out again for each stop: P.pace(on, hour, live).
+    // q.pace saves working the pace out again for each stop: P.pace(on, hour, live). q.now: the hour of the live reading, when q.hour is later.
     function minutes(q) {
       var p = q.pace != null ? q.pace : pace(q.buses, q.hour, q.live), here = read(q.live, q.key), wait = q.leaves != null ? q.leaves : 0;
-      var d = road(q.key, q.from, q.to, q.hour + wait / 60, q.live, here ? 1 : q.scale != null ? q.scale : scale(q.hour, q.live)), run = p * d.m + d.stops, R = here ? N.range.live : N.range.usual;
+      var d = road(q.key, q.from, q.to, q.hour + wait / 60, q.live, here ? 1 : q.scale != null ? q.scale : scale(q.hour, q.live), q.now != null ? q.now : q.hour), run = p * d.m + d.stops, R = here ? N.range.live : N.range.usual;
       if (q.leaves != null) { R = here ? N.range.notLeftLive : N.range.notLeftUsual; run = q.to > q.from ? run : 0; }
       var mid = wait + run;
       return { mid: mid, early: Math.max(0, mid - wide(R.early, run)), late: mid + wide(R.late, run), pace: p, live: here };

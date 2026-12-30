@@ -542,7 +542,7 @@
   // Spelling varies: Ratmalana or Rathmalana, Dehiwela or Dehiwala, Ja-Ela or Ja Ela, Mt or Mount Lavinia. Both sides are
   // brought to one plain form before they're compared; other scripts pass through unchanged.
   function plain(s) {
-    return String(s).toLowerCase().normalize('NFC').replace(/\bmt\b\.?/g, 'mount').replace(/\bstn\b\.?/g, 'station').replace(/\bjn\b\.?|\bjunc\b\.?/g, 'junction')
+    return String(s).toLowerCase().normalize('NFC').replace(/\bmt\b\.?/g, 'mount').replace(/\bstn\b\.?/g, 'station').replace(/\bjn\b\.?|\bjunc\b\.?|\bjct\b\.?/g, 'junction').replace(/\buni\b\.?/g, 'university')
       .replace(/([bcdgjkpt])h/g, '$1').replace(/w/g, 'v').replace(/ee|ie|ea/g, 'i').replace(/oo/g, 'u').replace(/(.)\1+/g, '$1').replace(/[^a-z0-9\u0d80-\u0dff\u0b80-\u0bff]+/g, '');
   }
   // How many letters apart two words are, up to `most`.
@@ -557,6 +557,10 @@
     }
     return row[b.length];
   }
+
+  // What people also call a stop's area.
+  var ALSO = { 'kotuwa': 'Colombo Fort', 'fort railway station': 'Colombo Fort', 'fort station': 'Colombo Fort', 'pitakotuwa': 'Pettah', 'pettah bus stand': 'Pettah', 'kolpetty': 'Kollupitiya', 'colpetty': 'Kollupitiya',
+    'galkissa': 'Mount Lavinia', 'mt lavinia': 'Mount Lavinia', 'cancer hospital': 'Maharagama Apeksha Hospital 1', 'kelani bridge': 'Peliyagoda (New Kelani Bridge)' };
 
   function localStopMatches(q) {
     q = q.trim();
@@ -582,6 +586,11 @@
         if (m && (!best || m.score < best.score)) best = { score: m.score, at: n === 0 || name === shown ? m.at : -1 };
       });
       if (best) scored.push({ st: st, score: best.score, at: best.at });
+    });
+    Object.keys(ALSO).forEach(function (name) {
+      if (key.length < 4 || plain(name).indexOf(key) !== 0) return;
+      var st = Object.keys(stations).map(function (k) { return stations[k]; }).filter(function (x) { return x.name === ALSO[name]; })[0], had = st && scored.filter(function (x) { return x.st === st; })[0];
+      if (had) had.score = Math.min(had.score, 1); else if (st) scored.push({ st: st, score: 1, at: -1 });
     });
     (window.METRO_DATA.places || []).forEach(function (pl) {
       var m = score(pl.name);
@@ -649,6 +658,7 @@
     var seq = ++sugSeq;
     var base = [];
     if (!q.trim() && 'geolocation' in navigator) base.push({ kind: 'me', main: t('search.yourLocation') });
+    if (!q.trim()) base = base.concat(ownRows());
     if (!q.trim()) base = base.concat(recent().map(function (p) { return { kind: 'recent', main: pointName(p), place: p }; }));
     var local = localStopMatches(q);
     renderSuggest(base.concat(local), q, true);
@@ -676,6 +686,7 @@
     items.forEach(function (it, i) {
       var ico, sub;
       if (it.kind === 'me') { ico = h('span', { class: 'sug-ico me' }, icon('my_location')); sub = null; }
+      else if (it.kind === 'own') { ico = h('span', { class: 'sug-ico' }, icon(it.own)); sub = it.place ? h('div', { class: 'sug-sub', text: pointName(it.place) }) : null; }
       else if (it.kind === 'recent') { ico = h('span', { class: 'sug-ico' }, icon('schedule')); sub = null; }
       else if (it.kind === 'landmark') {
         ico = h('span', { class: 'sug-ico' }, icon('location_on'));
@@ -717,11 +728,58 @@
     btns[sugIndex].scrollIntoView({ block: 'nearest' });
   }
 
+  /* ---------- Home and Work ----------
+   * Two places kept on this device, offered when a box is empty. Not set yet: the next place picked becomes it. */
+  var OWN = 'nexthalt.own', naming = null;
+  function own() { try { return JSON.parse(localStorage.getItem(OWN)) || {}; } catch (e) { return {}; } }
+  function setOwn(k, p) {
+    var o = own();
+    if (p) o[k] = { lat: p.lat, lng: p.lng, name: p.name, station: p.station, via: p.via }; else delete o[k];
+    try { localStorage.setItem(OWN, JSON.stringify(o)); } catch (e) {}
+  }
+  function ownRows() {
+    var o = own();
+    return naming ? [] : ['home', 'work'].map(function (k) { return { kind: 'own', own: k, place: o[k] || null, main: t((o[k] ? 'own.' : 'own.add.') + k) }; });
+  }
+  function startNaming(which, k) {
+    naming = k;
+    var input = inputFor(which);
+    input.placeholder = t('own.type.' + k);
+    input.focus();
+    openSuggest(which);
+  }
+  function stopNaming() {
+    if (!naming) return;
+    naming = null;
+    fromInput.placeholder = t('search.from'); toInput.placeholder = t('search.to');
+  }
+  // Every place picked for a box comes through here.
+  function take(which, p) {
+    if (naming && p) {
+      var k = naming;
+      setOwn(k, pointKind(p) === 'my-location' ? Object.assign({}, p, { name: t('own.' + k) }) : p);
+      stopNaming();
+      toast(t('own.saved.' + k));
+      track('own-place', { which: k });
+    }
+    setPoint(which, p);
+  }
+  // On the saved page: what's kept, and a way to take it off.
+  function ownList() {
+    var o = own(), list = ['home', 'work'].filter(function (k) { return o[k]; });
+    return list.length ? h('ul', { class: 'saved-list' }, list.map(function (k) {
+      return h('li', { class: 'saved-item own' }, h('div', { class: 'saved-open' }, h('div', { class: 'saved-ends' }, icon(k), h('b', { text: t('own.' + k) }), h('span', { text: pointName(o[k]) }))),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('own.remove.' + k), onClick: function () { setOwn(k, null); renderPanel(); } }, icon('close')));
+    })) : null;
+  }
+
   async function chooseSuggestion(it) {
     var which = S.active;
     closeSuggest();
-    function put(p) { setPoint(which, p); }
-    if (it.kind === 'landmark') {
+    function put(p) { take(which, p); }
+    if (it.kind === 'own') {
+      if (it.place) put(Object.assign({}, it.place)); else startNaming(which, it.own);
+    } else if (it.kind === 'landmark') {
       var ps = net.stops[it.place.stop];
       put({ lat: ps.lat, lng: ps.lng, name: it.place.name, via: { stop: ps.id, walk: it.place.walk } });
     } else if (it.kind === 'stop') {
@@ -787,8 +845,10 @@
       setTimeout(function () {
         if (document.activeElement === fromInput || document.activeElement === toInput) return;
         closeSuggest();
+        if (!input.value.trim()) stopNaming();
         if (S[which]) input.value = pointName(S[which]);   // restore the chosen name if the user wandered off
         else if (input.value.trim()) pickTyped(which, input.value);
+        stopNaming();
         syncClearButtons();
       }, 150);
     });
@@ -798,7 +858,7 @@
   function pickTyped(which, text) {
     var m = localStopMatches(text)[0];
     if (m && m.kind === 'stop' && (plain(m.main) === plain(text) || m.score >= 500)) {
-      setPoint(which, { lat: m.station.lat, lng: m.station.lng, name: stationName(m.station), station: m.station.key });
+      take(which, { lat: m.station.lat, lng: m.station.lng, name: stationName(m.station), station: m.station.key });
     } else toast(t('toast.pick'));
   }
 
@@ -1255,6 +1315,7 @@
       }),
       h('div', { class: 'dh-text' }, h('div', { class: 'dh-title', text: t('saved.title') }),
         h('div', { class: 'dh-sub', text: t(st.user ? 'saved.inAccount' : 'saved.onDevice') }))));
+    append(body, ownList());
     if (st.routes.length) append(body, savedList(st.routes));
     else append(body, h('div', { class: 'empty' }, icon('bookmark'), h('p', { text: t('saved.empty') })));
     if (!st.user && st.configured) {

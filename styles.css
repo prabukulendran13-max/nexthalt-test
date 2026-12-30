@@ -807,3 +807,5 @@ h2:focus { outline: 0; }
 .trip-bar .acts { flex: 1; display: flex; gap: 10px; }
 .trip-bar .acts .chip-btn { flex: 1; min-width: 0; justify-content: center; border-radius: 12px; min-height: 52px; padding: 4px 8px; }
 .footnote.hint { padding-bottom: 0; }
+.saved-item.own .saved-open { cursor: default; }
+.saved-item.own .saved-ends { gap: 10px; }

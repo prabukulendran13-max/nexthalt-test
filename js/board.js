@@ -34,7 +34,7 @@
         // The traffic now says less and less about later. From 45 minutes on: the usual bus times for that hour, slower or
         // faster by as much as buses are running now, fading to no difference two hours from now.
         if (q > 2) { p = pace * scale; p += (1 - p) * Math.min(1, (q * 15 - 30) / 90); by = 1; here = null; }
-        return prof[k] || (prof[k] = L.at.map(function (m, i) { return i ? P.minutes({ key: key, from: 0, to: m, hour: hour + q / 4, pace: p, live: here, scale: by }).mid : 0; }));
+        return prof[k] || (prof[k] = L.at.map(function (m, i) { return i ? P.minutes({ key: key, from: 0, to: m, hour: hour + q / 4, now: hour, pace: p, live: here, scale: by }).mid : 0; }));
       }
 
       // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each. Until it has passed a stop

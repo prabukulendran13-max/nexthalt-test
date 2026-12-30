@@ -15,6 +15,16 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "own.home": "Home",
+    "own.work": "Work",
+    "own.add.home": "Set your home",
+    "own.add.work": "Set your work",
+    "own.type.home": "Type your home or its stop",
+    "own.type.work": "Type your work or its stop",
+    "own.saved.home": "Home saved on this device",
+    "own.saved.work": "Work saved on this device",
+    "own.remove.home": "Remove Home",
+    "own.remove.work": "Remove Work",
     "menu.signInText": "Sign in to keep your saved trips on every device you use.",
     "detail.back": "Back to the list",
     "results.finding": "Finding trips…",
@@ -29,7 +39,7 @@
     "go.keepOpen": "Keep this page open to be told when to get off.",
     "toast.planFailed": "Something went wrong with that search. Please try again.",
     "go.check": "Look again at {time}: the bus may come a little sooner or later.",
-    "go.checkDay": "Look again on the day: live times start then.",
+    "go.checkDay": "Look again just before you go: by then the times are live.",
     "opt.hurry": "One at {time} too, if you hurry",
     "go.hurry": "If you hurry: {time} → {arrive}",
     "why.later": "Leave {time} later",
@@ -357,6 +367,16 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "own.home": "නිවස",
+    "own.work": "රැකියාව",
+    "own.add.home": "ඔබේ නිවස සකසන්න",
+    "own.add.work": "ඔබේ රැකියා ස්ථානය සකසන්න",
+    "own.type.home": "ඔබේ නිවස හෝ එහි නැවතුම",
+    "own.type.work": "රැකියා ස්ථානය හෝ එහි නැවතුම",
+    "own.saved.home": "නිවස මෙම උපාංගයේ සුරැකිණි",
+    "own.saved.work": "රැකියා ස්ථානය මෙම උපාංගයේ සුරැකිණි",
+    "own.remove.home": "නිවස ඉවත් කරන්න",
+    "own.remove.work": "රැකියා ස්ථානය ඉවත් කරන්න",
     "menu.signInText": "ඔබ භාවිත කරන සෑම උපාංගයකම සුරැකි ගමන් තබා ගැනීමට පිවිසෙන්න.",
     "detail.back": "ලැයිස්තුවට ආපසු",
     "results.finding": "ගමන් සොයමින්…",
@@ -371,7 +391,7 @@
     "go.keepOpen": "බැසිය යුතු විට දැන ගැනීමට මෙම පිටුව විවෘතව තබන්න.",
     "toast.planFailed": "එම සෙවීමේ යම් දෝෂයක් විය. නැවත උත්සාහ කරන්න.",
     "go.check": "{time} ට නැවත බලන්න: බසය ටිකක් කලින් හෝ පසුව පැමිණිය හැක.",
-    "go.checkDay": "එදින නැවත බලන්න: සජීවී වේලාවන් එවිට ආරම්භ වේ.",
+    "go.checkDay": "යාමට මොහොතකට පෙර නැවත බලන්න: එවිට වේලාවන් සජීවී ය.",
     "opt.hurry": "ඉක්මන් වුවහොත් {time} ටත් එකක් ඇත",
     "go.hurry": "ඉක්මන් වුවහොත්: {time} → {arrive}",
     "why.later": "{time}ක් පසුව පිටත් වන්න",
@@ -708,6 +728,16 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "own.home": "வீடு",
+    "own.work": "பணியிடம்",
+    "own.add.home": "உங்கள் வீட்டை அமைக்கவும்",
+    "own.add.work": "உங்கள் பணியிடத்தை அமைக்கவும்",
+    "own.type.home": "உங்கள் வீடு அல்லது அதன் நிறுத்தம்",
+    "own.type.work": "உங்கள் பணியிடம் அல்லது அதன் நிறுத்தம்",
+    "own.saved.home": "வீடு இந்தச் சாதனத்தில் சேமிக்கப்பட்டது",
+    "own.saved.work": "பணியிடம் இந்தச் சாதனத்தில் சேமிக்கப்பட்டது",
+    "own.remove.home": "வீட்டை நீக்கு",
+    "own.remove.work": "பணியிடத்தை நீக்கு",
     "menu.signInText": "நீங்கள் பயன்படுத்தும் ஒவ்வொரு சாதனத்திலும் சேமித்த பயணங்களை வைத்திருக்க உள்நுழையவும்.",
     "detail.back": "பட்டியலுக்குத் திரும்பு",
     "results.finding": "பயணங்களைத் தேடுகிறது…",
@@ -722,7 +752,7 @@
     "go.keepOpen": "எப்போது இறங்க வேண்டும் என அறிய இந்தப் பக்கத்தைத் திறந்தே வைத்திருங்கள்.",
     "toast.planFailed": "அந்தத் தேடலில் ஏதோ தவறு நேர்ந்தது. மீண்டும் முயற்சிக்கவும்.",
     "go.check": "{time}க்கு மீண்டும் பாருங்கள்: பேருந்து சற்று முன்னதாகவோ தாமதமாகவோ வரலாம்.",
-    "go.checkDay": "அன்று மீண்டும் பாருங்கள்: நேரலை நேரங்கள் அப்போது தொடங்கும்.",
+    "go.checkDay": "புறப்படுவதற்குச் சற்று முன் மீண்டும் பாருங்கள்: அப்போது நேரங்கள் நேரலையாக இருக்கும்.",
     "opt.hurry": "விரைந்தால் {time}க்கும் ஒன்று உண்டு",
     "go.hurry": "விரைந்தால்: {time} → {arrive}",
     "why.later": "{time} தாமதமாகப் புறப்படலாம்",
