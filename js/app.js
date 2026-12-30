@@ -884,12 +884,14 @@
     return busMins(R.route, R.dir, 0, R.g.stopAt[R.g.stopAt.length - 1]) / Math.max(1, n);
   }
   // How good an option is, for the order only (never shown): when you'd get there, in minutes from now,
-  // plus the minutes spent waiting at changes, as in timing.js. A bus that can't be
+  // plus half the minutes spent waiting at changes and half those walked, so that a trip which arrives
+  // sooner isn't put below one that only waits a little less. A bus that can't be
   // timed yet is taken to come after half the usual gap: measured where three or more are running, else
   // the time the route takes shared between the buses on it (few buses, long wait).
   function rate(j) {
     var w = timed(j);
-    if (w) return w.arrive + w.wait;
+    var walked = j.off / 160;   // half of its minutes, at 80 m a minute
+    if (w) return w.arrive + w.wait / 2 + walked;
     var at = 0, waited = 0, onBus = false;
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
@@ -900,7 +902,7 @@
       onBus = true;
       at += wait + s.ride;
     });
-    return at + waited;
+    return at + waited / 2 + walked;
   }
   function addAlternatives(r) {
     var more = window.Choose.options(net, r, how());
