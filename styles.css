@@ -735,12 +735,7 @@ ol.how li::marker { font-weight: 700; }
 
 @media (max-width: 345px) { .brand .beta { display: none; } }
 
-/* ---------- directions: look again before you go ---------- */
-.th-hint { margin-top: 4px; font-size: 14px; color: var(--slate); }
-
 /* ---------- one stop ---------- */
-.stop-acts { padding: 12px 16px 4px; }
-.stop-acts .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .tap-hint { margin: -4px 16px 8px; font-size: 14px; color: var(--slate); }
 .day-row { display: flex; gap: 8px; overflow-x: auto; padding: 8px 16px 12px; border-bottom: 1px solid var(--mist); scrollbar-width: none; }
 .day-row::-webkit-scrollbar { display: none; }
@@ -764,3 +759,51 @@ button.stop-line:hover { background: var(--canvas); }
 .stop-list button { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; width: 100%; }
 .sl-name { flex: 1; min-width: 0; }
 .stop-list .xfer { flex-basis: 100%; }
+
+/* ---------- from the design review, 31 Dec 2026 ---------- */
+/* the time sheet */
+.modal { grid-template-columns: minmax(0, 1fr); }   /* or the row of days would stretch the sheet past the edge */
+#when-form { gap: 12px; }
+#when-form .day-row { margin: 0 -20px; padding: 2px 20px; border: 0; }
+.when-now { height: 44px; border-color: var(--slate-2); }
+.hour-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px 4px; }
+.min-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.hour-grid button, .min-row button { min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: var(--canvas); color: var(--ink); font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+.hour-grid button[aria-pressed="true"], .min-row button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.hour-grid button:disabled, .min-row button:disabled { background: none; color: var(--slate-2); font-weight: 400; cursor: default; }
+:lang(si) .hour-grid button, :lang(ta) .hour-grid button { font-size: 13px; letter-spacing: -.02em; }
+.when-go { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.when-go .btn { height: auto; min-height: 56px; min-width: 0; padding: 4px 6px; flex-direction: column; gap: 0; line-height: 1.25; white-space: normal; text-align: center; }
+.when-go small { font-size: 14px; font-weight: 400; }
+.when-go b { font-size: 18px; }
+/* chips you can see and hit */
+.kind span { height: 44px; border-radius: 22px; border-color: var(--slate-2); color: var(--ink); }
+/* the boxes are what matters on the start page: they get the outline, the time gets the quiet grey */
+.field input { border-color: var(--slate-2); background: var(--paper); }
+.when-row .when-btn { border-color: transparent; background: var(--canvas); }
+.when-row .btn { float: right; }
+/* never on top of the search box */
+.locate-btn { z-index: 2; }
+@media (max-width: 760px) {
+  /* typing: only the two boxes and the suggestions above the keyboard */
+  #search:has(.field input:focus) .search-top, #search:has(.field input:focus) .tagline, #search:has(.field input:focus) .when-row { display: none !important; }
+  /* a page of its own: its name is in the header, where the trip would be */
+  #page-title { flex: 1; min-width: 0; margin: 0; padding: 0 8px; font-size: 14px; font-weight: 400; line-height: 1.3; }
+  #page-title > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #page-title b { font-size: 16px; }
+  #page-title .badge { height: 20px; vertical-align: 2px; }
+  #search.page ~ #sheet .detail-head { display: none; }
+}
+/* small print: one line of text that wraps, not two boxes */
+.opt-r3:not(.warn) { display: block; }
+.opt-r3 .src { margin-right: 8px; }
+.src { align-items: baseline; }
+.src .ms { align-self: center; }
+.st-map { text-decoration: none; }
+/* a heading that gets the focus is read out; it needs no ring */
+h2:focus { outline: 0; }
+/* a mouse can't scroll a row sideways: on a computer the days wrap instead */
+@media (min-width: 761px) { .day-row { flex-wrap: wrap; overflow: visible; } }
+.trip-bar .acts { flex: 1; display: flex; gap: 10px; }
+.trip-bar .acts .chip-btn { flex: 1; min-width: 0; justify-content: center; border-radius: 12px; min-height: 52px; padding: 4px 8px; }
+.footnote.hint { padding-bottom: 0; }

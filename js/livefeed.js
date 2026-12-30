@@ -81,6 +81,14 @@
   function only(list, n) { return list.filter(function (f) { return f[0] === n; }).map(function (f) { return f[1]; }); }
   function text(v) { return v instanceof Uint8Array ? new TextDecoder().decode(v) : ''; }
 
+  // What else each bus carries: the timetable slot it's running (with the direction, that's one departure), what it's doing, the last stop it
+  // confirmed (a number on its direction's own list of stops), the next one, whether it's standing at a stop, and its exact pattern.
+  function more(f) {
+    var n = f[15];
+    if (n > 1e6) n = null;                               // none confirmed yet: a negative number arrives as a very large one
+    return { state: ['', 'idle', 'waiting', 'running', 'disabled'][f[13] || 0] || '', slot: text(f[14]), confirmed: n == null ? null : n, next_stop: text(f[16]), dwelling: !!f[17], pattern: text(f[10]) };
+  }
+
   function decode(bytes) {
     var body = only(fields(bytes), 2)[0];
     if (!(body instanceof Uint8Array)) throw fail('no bus list');
@@ -90,11 +98,11 @@
       fields(raw).forEach(function (x) { f[x[0]] = x[1]; });
       var dir = text(f[3]);
       if (!f[1] || !isFinite(f[5]) || !isFinite(f[6]) || !f[5] || !f[6]) return;   // no position
-      buses.push({
+      buses.push(Object.assign(more(f), {
         bus_id: text(f[1]), route_id: text(f[2]), direction_id: SAME_AS[dir] || dir, registration_number: text(f[4]),
         lat: f[5], lng: f[6], timestamp: f[8] || 0,
         current_capacity: f[11] || 0, total_capacity: f[12] || 0
-      });
+      }));
     });
     return { timestamp: only(all, 1)[0], buses: buses };
   }

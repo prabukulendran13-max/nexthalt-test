@@ -450,7 +450,15 @@
     // The buses of one line still to call at one of its stops, soonest first: the same ones the trips go by. day: another day's, all of them.
     function calls(key, i, day) {
       return (day != null ? allOf(day) : last || world()).filter(function (b) { return b.key === key && b.t[i] != null && b.from <= i && b.ghost < 0.5; })
-        .map(function (b) { return { id: b.id, reg: b.reg, dep: b.t[i], source: b.source }; }).sort(function (a, b) { return a.dep - b.dep; });
+        .map(function (b) { return { id: b.id, reg: b.reg, dep: b.t[i], source: b.source }; }).sort(function (a, b) { return a.dep - b.dep; })
+        .filter(function (b, n, all) { var p = all[n - 1]; return !p || b.source === 'live' || p.source === 'live' || Math.floor(b.dep) !== Math.floor(p.dep); });      // two in the same minute read as one
+    }
+
+    // The first buses a trip works with: near enough to reach, and there in time if you asked for that. Only these are offered.
+    function firsts(res, o) {
+      var ids = {};
+      if (o.trip && last) E.again(find(res.from, res.to, last, o.kind, res.when), o.shape).forEach(function (a) { ids[a.call.b.id] = true; });
+      return ids;
     }
 
     var days = {}, today = null;
@@ -486,6 +494,6 @@
       return x;
     }
 
-    return { net: net, board: board, ready: env.ready, plan: plan, retime: retime, switchTo: switchTo, calls: calls, why: why, daysTo: daysTo, allOf: allOf, keep: keep, solve: solve, world: world, shown: function () { return last; } };
+    return { net: net, board: board, ready: env.ready, plan: plan, retime: retime, switchTo: switchTo, calls: calls, firsts: firsts, why: why, daysTo: daysTo, allOf: allOf, keep: keep, solve: solve, world: world, shown: function () { return last; } };
   };
 })();

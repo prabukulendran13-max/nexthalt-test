@@ -92,14 +92,16 @@
     // be long. Beyond that the time to leave moves later as the bus gets nearer.
     function safe(bus, i, ahead) {
       if (bus.due != null && i === 0) return Math.min(TOP, Math.max(2, bus.t[0] - (bus.due - 1)));      // it can leave from a minute before its time
-      return Math.max(2.5, Math.min(TOP, 2.2 * Math.sqrt(over(bus, i, ahead)) - 1.3));
+      return Math.max(2.5, Math.min(TOP, 2.2 * Math.sqrt(over(bus, i, ahead)) - 1.3 + anyMinute(bus, i, ahead)));
     }
     function over(bus, i, ahead) { return Math.max(0, bus.live ? ahead : Math.max(3, bus.t[i] - bus.t[0])); }     // minutes of driving in which it can gain time
+    // A bus still standing at its first stop past its time can set off any minute, so it can be that much sooner everywhere.
+    function anyMinute(bus, i, ahead) { var now = bus.t[i] - ahead; return bus.due != null && bus.due < now - 2 ? Math.max(0, bus.t[0] - now) : 0; }
     // With less than this in hand (1 in 100 came before it) you'd have to run. At the stop already: only that it isn't passing right now.
     function need(bus, i, ahead, walk) {
       if (!(walk > 0)) return bus.due != null && i === 0 ? 0 : 1;
       if (bus.due != null && i === 0) return Math.max(1, bus.t[0] - (bus.due - 1));
-      return Math.max(2, Math.min(TOP - 2, 1.87 * Math.sqrt(over(bus, i, ahead)) - 1.25));
+      return Math.max(2, Math.min(TOP - 2, 1.87 * Math.sqrt(over(bus, i, ahead)) - 1.25 + anyMinute(bus, i, ahead)));
     }
     return { build: build, miss: miss, safe: safe, need: need };
   }

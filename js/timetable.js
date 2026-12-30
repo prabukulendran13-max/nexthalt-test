@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   var URL = 'https://metrobusapiprod.eimsky.com/fare-service/api/v1/public/timetable';
-  var KEEP = 30 * 60 * 1000, RETRY = 2 * 60 * 1000, MIN = 60000, DAY = 24 * 60 * MIN;
+  var KEEP = 10 * 60 * 1000, RETRY = 2 * 60 * 1000, MIN = 60000, DAY = 24 * 60 * MIN;
   var got = {};                  // 'CM01|2026-12-30' -> { at, tried, loading, dirs: { fwd: [{ t, plate }], rev: [...] } }
 
   // Lanka Metro's service day, in Colombo time whatever the phone is set to. Before 3 am it's still yesterday's.
@@ -50,7 +50,8 @@
         });
       });
       g.loose = !j.data.roster_published || (all > 0 && set < all / 2);
-      Object.keys(dirs).forEach(function (d) { dirs[d] = dirs[d].filter(function (s) { return g.loose || s.plate; }).sort(function (a, b) { return a.t - b.t; }); });
+      Object.keys(dirs).forEach(function (d) { dirs[d] = dirs[d].filter(function (s) { return g.loose || s.plate; }).sort(function (a, b) { return a.t - b.t || (a.plate ? 0 : 1) - (b.plate ? 0 : 1); })
+        .filter(function (s, i, l) { return s.plate || !i || l[i - 1].t !== s.t; }); });      // a trip is often listed twice, once without a bus
       g.dirs = dirs; g.at = Date.now(); g.loading = null;
       return true;
     }).catch(function (e) { console.warn(e); g.loading = null; return false; }));
