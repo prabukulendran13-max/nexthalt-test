@@ -918,9 +918,13 @@
   function orderOptions(r) { S.order = window.Choose.order(r, how(), journeyOff); S.orderOf = r; }
   // Once buses and traffic are in for a new search, choose and order the options again, one time only:
   // after that the list doesn't move under you.
-  function settle(r) {
-    if (r.settled || S.result !== r || S.view !== 'results' || noTimes()) return false;
-    r.settled = true;
+  function settle(r, news) {
+    if (S.result !== r || S.view !== 'results' || noTimes()) return false;
+    // The options chosen can use routes whose traffic and timetable weren't in yet, so once those arrive
+    // it's done again: soon after the search only, and at most three times in all.
+    if (r.settled && (!news || r.settled >= 3 || Date.now() - r.settledAt > 6000)) return false;
+    r.settled = (r.settled || 0) + 1;
+    r.settledAt = r.settledAt || Date.now();
     addAlternatives(r); orderOptions(r);
     S.sel = S.order.length ? S.order[0] : -1;
     refreshMap({ keepView: true });
@@ -1388,11 +1392,11 @@
         jobs.push(GR.loadTraffic(l.patternKey, dirGeom(k[0], k[1])), TT.load(net.routes[k[0]]));
       });
     });
-    // With no live buses, every route's timetable, to compare the trips by.
-    if (js.length && noBuses() && (live.off || live.count === 0)) window.METRO_DATA.routes.forEach(function (x) { jobs.push(TT.load(x)); });
+    // Every route's timetable, to compare the trips by: buses yet to set off, or all of them if none is live.
+    if (js.length) window.METRO_DATA.routes.forEach(function (x) { jobs.push(TT.load(x)); });
     var had = js.some(function (j) { return j && trafficPending(j); });
     Promise.all(jobs).then(function (got) {
-      if (settle(r)) { updateLiveLines(); needTraffic(); }   // the new options may use other routes
+      if (settle(r, got.some(Boolean))) { updateLiveLines(); needTraffic(); }   // the new options may use other routes
       else if (had || got.some(Boolean)) updateLiveLines();
     });
   }
