@@ -1,0 +1,2839 @@
+/*
+ * NextHalt — UI: Google map, search, results and step-by-step directions, saved routes, menu,
+ * sign-in and feedback dialogs. Finding trips and their times lives in trips.js (with engine.js, board.js and
+ * predict.js) and works without Google, which adds the map, address search, real walks and live traffic.
+ * Walking and tuk directions are links that open Google Maps, which costs nothing.
+ * Text comes from i18n.js (English, Sinhala, Tamil); accounts and feedback from account.js.
+ */
+(function () {
+  'use strict';
+
+  var cfg = window.APP_CONFIG || {};
+  var KEY = String(cfg.GOOGLE_MAPS_API_KEY || '').trim();
+  var PLACES_KEY = String(cfg.GOOGLE_PLACES_API_KEY || '').trim() || KEY;
+  var MP = window.Geo;
+  var GR = window.GRoutes;   // Google's walking routes and traffic
+  var TT = window.Timetable;  // Lanka Metro's departure times
+  var I = window.I18N, t = I.t;
+  var ACC = window.MetroAccount;
+  var net = MP.index(window.METRO_DATA);   // { stops, routes } by id
+  var COLOMBO = { lat: 6.905, lng: 79.895 };
+  var mobileMQ = window.matchMedia('(max-width: 760px)');
+
+  /* ---------- usage counts ----------
+   * Actions counted in Umami (see index.html): what kind of place, which route, how many buses, never
+   * an address, a position or an email. Does nothing if Umami didn't load (or isn't counting here). */
+  function track(name, data) {
+    try { if (window.umami && typeof window.umami.track === 'function') window.umami.track(name, data); } catch (e) {}
+  }
+  function pointKind(p) {
+    if (!p) return 'none';
+    if (p.station) return 'stop';
+    if (p.via) return 'landmark';
+    if (p.name === t('search.yourLocation')) return 'my-location';
+    if (p.name === t('pop.droppedPin')) return 'map-pin';
+    return 'address';
+  }
+
+  /* ---------- tiny DOM helpers ---------- */
+
+  function $(sel) { return document.querySelector(sel); }
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    props = props || {};
+    Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'style') el.setAttribute('style', v);
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2).toLowerCase(), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function append(el, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { append(el, x); }); return; }
+    el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+  }
+  function icon(name, cls) { return h('span', { class: 'ms' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true', text: name }); }
+
+  function fmtDist(m) {
+    if (m < 1000) return t('unit.m', { n: Math.max(10, Math.round(m / 10) * 10) });
+    return t('unit.km', { n: (m / 1000).toFixed(m < 10000 ? 1 : 0) });
+  }
+  function textOn(hex) {
+    var c = parseInt(hex.slice(1), 16), r = c >> 16, g = (c >> 8) & 255, b = c & 255;
+    function lin(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    return 1.05 / (0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) + 0.05) >= 4.5 ? '#ffffff' : '#000000';   // whichever can be read in sunlight
+  }
+  function badge(routeId, opts) {
+    opts = opts || {};
+    var r = net.routes[routeId];
+    return h('span', {
+      class: 'badge' + (opts.lg ? ' lg' : opts.sm ? ' sm' : ''), title: r.id + ' ' + routeName(r.id),
+      style: '--c:' + r.color + ';color:' + textOn(r.color)
+    }, opts.bus ? icon('directions_bus') : null, h('span', { class: 'lbl', text: r.id }));
+  }
+
+  // Names in the chosen language: stops from Lanka Metro's own Sinhala and Tamil names (English
+  // where it has none), routes from the translations (Lanka Metro's own are mixed up).
+  function localName(s) { return (I.lang !== 'en' && s[I.lang]) || s.name; }
+  function stopName(id) { return localName(net.stops[id]); }
+  function routeName(id) { return I.has('route.' + id) ? t('route.' + id) : net.routes[id].name; }
+  // A direction goes by its end of the route's name, as Lanka Metro has it: CM05 to Battaramulla, though its last stop is Thalangama Depot.
+  function dirTo(routeId, dir) {
+    var ends = routeName(routeId).replace(/\s*\(.*$/, '').split(' – ');
+    return ends[dir === 'fwd' ? 1 : 0] || lastStop(routeId, dir);
+  }
+  function lastStop(routeId, dir) { var st = net.routes[routeId].dirs[dir].stops; return stopName(st[st.length - 1]); }
+  function legTo(leg) { var k = leg.patternKey.split(':'); return dirTo(k[0], k[1]); }
+  // A chosen place: a Metro station follows the language, other places keep the name they came with.
+  function pointName(p) { return p.station && stations[p.station] ? stationName(stations[p.station]) : p.name; }
+
+  // "Routes as at 17 Oct 2026", from the data's build date, with the official map link.
+  var OFFICIAL_MAP = 'https://lankametro.lk/en/smartmetro';
+  function fmtDate(v) {
+    var d = new Date(v + 'T00:00:00');
+    return isNaN(d) ? v : d.toLocaleDateString(I.locale(), { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function asAt() { return fmtDate(window.METRO_DATA.version); }
+  function asAtLine(lead) {
+    return h('div', { class: 'footnote' }, lead ? lead + ' ' : '', t('foot.asat', { date: asAt() }), ' ',
+      h('a', { href: OFFICIAL_MAP, target: '_blank', rel: 'noopener' }, t('foot.officialMap')));
+  }
+  function syncAsAt() { document.querySelectorAll('[data-asat]').forEach(function (el) { el.textContent = asAt(); }); }
+  syncAsAt();
+
+  function fmtFare(n) { return t('fare', { n: n.toLocaleString('en-LK') }); }
+
+  /* ---------- stop indexes ----------
+   * Every stop code is one pole on one side of the road. "Stations" group codes that share a
+   * name (ignoring trailing numbers such as "Nugegoda 1"), for search. "Dots" merge codes within
+   * 25 m into one map marker (some shelters carry a separate code per route). */
+
+  var servesAt = {};   // code -> [{ route, dir, to }]
+  window.METRO_DATA.routes.forEach(function (r) {
+    Object.keys(r.dirs).forEach(function (dir) {
+      r.dirs[dir].stops.forEach(function (id) {
+        (servesAt[id] = servesAt[id] || []).push({ route: r.id, dir: dir, to: r.dirs[dir].to });
+      });
+    });
+  });
+
+  // Route directions served within `radius` metres of a point (both sides of the road).
+  function servedNear(p, radius) {
+    var seen = {}, out = [];
+    window.METRO_DATA.stops.forEach(function (s) {
+      if (MP.haversine(p, s) > radius) return;
+      servesAt[s.id].forEach(function (x) {
+        var k = x.route + ':' + x.dir;
+        if (!seen[k]) { seen[k] = true; out.push(x); }
+      });
+    });
+    return out.sort(function (a, b) { return a.route < b.route ? -1 : a.route > b.route ? 1 : 0; });
+  }
+  function uniqueRoutes(list) {
+    return list.map(function (x) { return x.route; }).filter(function (r, i, a) { return a.indexOf(r) === i; });
+  }
+
+  function baseName(name) { return name.replace(/\s+0?\d+$/, '').trim(); }
+  // One station per stop as Lanka Metro groups its poles (s.place), so Nugegoda and Nugegoda 2 stay apart.
+  // Two places far apart can share a name: "Nugegoda 2" is a CM09 stop and, 900 m away, a CM03 and CM08 stop.
+  // Each is its own station (their routes tell them apart in the list), not one with a pin between them.
+  var stations = {}, stationOf = {}, SAME_PLACE = 600;
+  function placeName(s) { return s.place || baseName(s.name); }
+  window.METRO_DATA.stops.forEach(function (s) {
+    var name = placeName(s).toLowerCase(), k = name, n = 1;
+    while (stations[k] && MP.haversine(stations[k].codes[0], s) > SAME_PLACE) k = name + ' #' + (++n);
+    (stations[k] = stations[k] || { key: k, name: placeName(s), codes: [] }).codes.push(s);
+    stationOf[s.id] = k;
+  });
+  Object.keys(stations).forEach(function (k) {
+    var st = stations[k], n = st.codes.length;
+    st.lat = st.codes.reduce(function (a, s) { return a + s.lat; }, 0) / n;
+    st.lng = st.codes.reduce(function (a, s) { return a + s.lng; }, 0) / n;
+    st.routes = uniqueRoutes([].concat.apply([], st.codes.map(function (s) { return servesAt[s.id]; })));
+    // Sinhala and Tamil names from the first pole that has them, so people can search in either.
+    ['si', 'ta'].forEach(function (l) {
+      var named = st.codes.filter(function (s) { return s[l]; })[0];
+      if (named) st[l] = /\d$/.test(st.name) ? named[l] : baseName(named[l]);
+    });
+  });
+  function stationName(st) { return (I.lang !== 'en' && st[I.lang]) || st.name; }
+
+  // One map dot per halt (a shared shelter where each route has its own pole), else per pole.
+  var dots = [], dotOf = {};
+  window.METRO_DATA.stops.forEach(function (s) {
+    var k = s.halt || s.id;
+    if (!dotOf[k]) { dotOf[k] = { lat: s.lat, lng: s.lng, name: s.name, codes: [] }; dots.push(dotOf[k]); }
+    dotOf[k].codes.push(s.id);
+  });
+  function haltCodes(id) { var s = net.stops[id]; return dotOf[s.halt || s.id].codes; }
+
+  /* ---------- state ---------- */
+
+  var S = {
+    from: null, to: null,         // { lat, lng, name, stopId? }
+    when: null,                   // now, or the day and time chosen (when.js)
+    result: null, sel: -1,        // from trips.js: { all: [trips], ... }; the number of the one chosen
+    view: 'home',                 // home | loading | results | detail | route | saved
+    route: null, routeDir: 'fwd',
+    active: null,                 // which input is being edited
+    open: {},                     // which expandable lists are open in the directions
+    ride: {}, seen: {}, done: {}, notOn: {}, // per bus leg: the bus you're on, where it was last seen, whether you've got off, one you said you're not on
+    me: {},                       // per bus leg: you on it, from your own location (see Your location)
+    depLeg: null                  // directions: leg index whose next buses are open
+  };
+  var G = { ok: false, map: null, placesOk: true, net: null, layer: [], token: null, iw: null, shown: null };
+  var planSeq = 0;
+  try { localStorage.removeItem('metroRoutes.home'); } catch (e) { }   // saved by an earlier version
+
+  var fromInput = $('#from-input'), toInput = $('#to-input');
+  var suggestEl = $('#suggest'), body = $('#sheet-body');
+
+  /* ---------- toast ---------- */
+
+  var toastTimer;
+  function toast(msg, ms) {
+    var t = $('#toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, ms || 4000);
+  }
+
+  /* =====================================================================
+   * Google Maps
+   * =================================================================== */
+
+  var HtmlMarker;
+
+  function loadGoogle() {
+    return new Promise(function (resolve, reject) {
+      window.__metroMapsReady = resolve;
+      window.gm_authFailure = function () { onGoogleFailure('rejected'); };
+      var s = document.createElement('script');
+      // Map labels in the language chosen when the page loaded (Google can't switch them later).
+      s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(KEY) +
+        '&v=weekly&loading=async&callback=__metroMapsReady&region=LK&language=' + I.lang;
+      s.async = true;
+      s.onerror = function () { reject(new Error('Could not load Google Maps')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function onGoogleFailure(kind) {
+    G.ok = false;
+    // Address search keeps working on its own key; only turn it off if it shares this one.
+    if (PLACES_KEY === KEY) G.placesOk = false;
+    var ph = $('#map-placeholder');
+    ph.hidden = false;
+    G.failure = kind;
+    syncPlaceholder();
+  }
+  function syncPlaceholder() {
+    if (!G.failure) return;
+    $('#ph-title').textContent = t(G.failure === 'rejected' ? 'map.rejected.title' : 'map.offline.title');
+    $('#ph-text').textContent = t(G.failure === 'rejected' ? 'map.rejected.text' : 'map.offline.text');
+  }
+
+  // A quiet, grey map, so the Metro's own route colours are what stands out.
+  var MAP_STYLE = [
+    { elementType: 'geometry', stylers: [{ saturation: -70 }, { lightness: 6 }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: '#5a6577' }] },
+    { elementType: 'labels.text.stroke', stylers: [{ color: '#ffffff' }, { weight: 3 }] },
+    { featureType: 'poi', elementType: 'labels.icon', stylers: [{ saturation: -100 }, { lightness: 25 }] },
+    { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+    { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#e1e8df' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ saturation: -100 }, { lightness: 12 }] },
+    { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+    { featureType: 'road.arterial', elementType: 'labels', stylers: [{ visibility: 'simplified' }] },
+    { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#cdd8e1' }] },
+    { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#7d8a99' }] }
+  ];
+
+  async function initGoogle() {
+    if (!KEY) { $('#map-placeholder').hidden = false; return; }
+    try {
+      await loadGoogle();
+      await google.maps.importLibrary('maps');
+    } catch (e) {
+      console.warn(e); onGoogleFailure('network'); return;
+    }
+    defineHtmlMarker();
+    G.map = new google.maps.Map($('#map'), {
+      center: COLOMBO, zoom: 11, minZoom: 9,
+      disableDefaultUI: true, zoomControl: !mobileMQ.matches, clickableIcons: false,
+      gestureHandling: 'greedy',
+      zoomControlOptions: { position: google.maps.ControlPosition.RIGHT_BOTTOM },
+      styles: MAP_STYLE
+    });
+    G.iw = new google.maps.InfoWindow();
+    G.ok = true;
+    drawNetwork();
+    G.map.addListener('zoom_changed', syncZoomClass);
+    syncZoomClass();
+    G.map.addListener('contextmenu', function (e) { openPointPopup({ lat: e.latLng.lat(), lng: e.latLng.lng(), name: t('pop.droppedPin') }); });
+    G.map.addListener('click', function () { G.iw.close(); });
+    fitToNetwork();
+    refreshMap();
+    drawMe();
+    syncLocateBtn();
+  }
+
+  // HTML markers drawn through OverlayView: no Map ID needed, fully styled with CSS.
+  // Like Google Maps: no stop dots when zoomed far out, small dots in between.
+  function syncZoomClass() {
+    var z = G.map.getZoom(), el = $('#map');
+    el.classList.toggle('z-far', z < 12);
+    el.classList.toggle('z-low', z >= 12 && z < 14);
+  }
+
+  function defineHtmlMarker() {
+    HtmlMarker = class extends google.maps.OverlayView {
+      constructor(opts) {
+        super();
+        this.pos = new google.maps.LatLng(opts.lat, opts.lng);
+        this.div = h('div', { class: 'hm' + (opts.pin ? ' pin' : ''), title: opts.title || null });
+        if (opts.zIndex) this.div.style.zIndex = opts.zIndex;
+        append(this.div, opts.content);
+        this.clickable = !!opts.onClick;
+        if (opts.onClick) {
+          this.div.addEventListener('click', function (e) { e.stopPropagation(); opts.onClick(); });
+          google.maps.OverlayView.preventMapHitsAndGesturesFrom(this.div);
+        }
+        this.setMap(opts.map || G.map);
+      }
+      onAdd() {
+        this.getPanes()[this.clickable ? 'overlayMouseTarget' : 'overlayLayer'].appendChild(this.div);
+      }
+      draw() {
+        var proj = this.getProjection();
+        var p = proj && proj.fromLatLngToDivPixel(this.pos);
+        if (p) { this.div.style.left = p.x + 'px'; this.div.style.top = p.y + 'px'; }
+      }
+      onRemove() { this.div.remove(); }
+      show(on) { this.div.style.display = on ? '' : 'none'; }
+    };
+  }
+
+  function decodeAll(polys) {
+    var out = [];
+    polys.forEach(function (p) {
+      var pts = MP.decodePolyline(p);
+      if (out.length) pts.shift();
+      out = out.concat(pts);
+    });
+    return out;
+  }
+
+  function drawNetwork() {
+    G.net = { lines: {}, dots: [] };
+    window.METRO_DATA.routes.forEach(function (r) {
+      // Both directions: on one-way streets they take different roads.
+      G.net.lines[r.id] = Object.keys(r.dirs).map(function (dir) {
+        var line = new google.maps.Polyline({
+          path: decodeAll(r.dirs[dir].poly), map: G.map, strokeColor: r.color, strokeOpacity: 0.85,
+          strokeWeight: 4, zIndex: 5, clickable: true
+        });
+        line.addListener('click', function () { openRoute(r.id, dir); });
+        return line;
+      });
+    });
+    dots.forEach(function (d) {
+      var shared = uniqueRoutes(servedNear(d, 60)).length > 1;
+      G.net.dots.push(new HtmlMarker({
+        lat: d.lat, lng: d.lng, title: stopName(d.codes[0]), zIndex: shared ? 3 : 2,
+        content: h('div', { class: 'stop-dot' + (shared ? ' shared' : '') }),
+        onClick: function () { openStopPopup(d.codes[0]); }
+      }));
+    });
+  }
+
+  function networkMode(mode, focusRoute) {
+    if (!G.ok) return;
+    Object.keys(G.net.lines).forEach(function (id) {
+      var op = mode === 'all' ? 0.85 : (id === focusRoute ? 0.9 : 0.14);
+      G.net.lines[id].forEach(function (line) {
+        line.setOptions({ strokeOpacity: op, strokeWeight: id === focusRoute ? 6 : 4, zIndex: id === focusRoute ? 8 : 5 });
+      });
+    });
+    G.net.dots.forEach(function (d) { d.show(mode === 'all' || mode === 'route'); });
+  }
+
+  function clearLayer() {
+    G.layer.forEach(function (o) { o.setMap(null); });
+    G.layer = [];
+  }
+
+  function polyline(path, opts) {
+    var l = new google.maps.Polyline(Object.assign({ path: path, map: G.map, clickable: false }, opts));
+    G.layer.push(l);
+    return l;
+  }
+  function walkLine(path, color) {
+    return polyline(path, {
+      strokeOpacity: 0, zIndex: 30,
+      icons: [{
+        icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: color, fillOpacity: 1, strokeOpacity: 0, scale: 2.6 },
+        offset: '0', repeat: '9px'
+      }]
+    });
+  }
+  function tukLine(path) {
+    return polyline(path, {
+      strokeOpacity: 0, zIndex: 30,
+      icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: '#5a6577', strokeOpacity: 1, strokeWeight: 3, scale: 3 }, offset: '0', repeat: '12px' }]
+    });
+  }
+  function marker(opts) { var m = new HtmlMarker(opts); G.layer.push(m); return m; }
+
+  // The destination: an ink pin with a square head, matching the square end of the route strip.
+  var PIN_SVG = '<svg class="dest-pin" viewBox="0 0 27 40" aria-hidden="true"><path fill="#1e2633" d="M3 1h21a2 2 0 0 1 2 2v19a2 2 0 0 1-2 2h-7l-3.5 15L10 24H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z"/><rect x="9" y="8" width="9" height="9" rx="1.5" fill="#fff"/></svg>';
+  function destPin() { var d = h('div'); d.innerHTML = PIN_SVG; return d.firstChild; }
+
+  function endpointMarkers(from, to) {
+    if (from) marker({ lat: from.lat, lng: from.lng, zIndex: 50, content: h('div', { class: 'origin-dot' }), title: pointName(from) });
+    if (to) marker({ lat: to.lat, lng: to.lng, zIndex: 51, pin: true, content: destPin(), title: pointName(to) });
+  }
+
+  function stopLabel(id, color, withLabel) {
+    var s = net.stops[id];
+    var wrap = h('div', null,
+      h('div', { class: 'stop-dot key', style: 'border-color:' + color }),
+      withLabel ? h('div', { class: 'map-label', text: stopName(id) }) : null);
+    wrap.style.position = 'relative';
+    return marker({ lat: s.lat, lng: s.lng, zIndex: 40, content: wrap, title: stopName(id), onClick: function () { openStopPopup(id); } });
+  }
+
+  function tripDot(id, color) {
+    var s = net.stops[id];
+    return marker({ lat: s.lat, lng: s.lng, zIndex: 35, title: stopName(id), onClick: function () { openStopPopup(id); },
+      content: h('div', { class: 'stop-dot trip', style: 'border-color:' + color }) });
+  }
+
+  function fitTo(points) {
+    if (!G.ok || !points.length) return;
+    var b = new google.maps.LatLngBounds();
+    points.forEach(function (p) { b.extend(p); });
+    // One place, or a few close together: some streets around them, not a doorstep.
+    var c = b.getCenter(), size = b.toSpan();
+    if (Math.max(size.lat(), size.lng()) < 0.006) [-0.003, 0.003].forEach(function (d) { b.extend({ lat: c.lat() + d, lng: c.lng() + d }); });
+    var pad;
+    if (mobileMQ.matches) {
+      var top = $('#search').getBoundingClientRect().bottom + 16;
+      var bottom = sheetHeight(sheetState) + 16;   // where the panel will be, not where it is on its way there
+      pad = { top: top, bottom: bottom, left: 24, right: 24 };
+    } else {
+      pad = { top: 48, bottom: 48, left: $('#sidebar').getBoundingClientRect().width + 48, right: 64 };
+    }
+    G.map.fitBounds(b, pad);
+  }
+
+  // Laptop: the whole network. Phone: central Colombo (stops within ~10 km of Borella),
+  // otherwise the long arms to Ekala and Panadura zoom the map out to the whole province.
+  var BORELLA = { lat: 6.9147, lng: 79.8778 };
+  function fitToNetwork() {
+    var hub = BORELLA;
+    var pts = window.METRO_DATA.stops.filter(function (s) {
+      return !mobileMQ.matches || MP.haversine(hub, s) < 10000;
+    }).map(function (s) { return { lat: s.lat, lng: s.lng }; });
+    fitTo(pts);
+  }
+
+  // Draw whatever the panel is showing.
+  function refreshMap(opts) {
+    if (!G.ok) return;
+    opts = opts || {};
+    clearLayer();
+    G.iw.close();
+    var j = currentJourney(opts.preview);
+    G.shown = S.view === 'route' ? null : j;
+    showBusesFor();
+    if (S.view === 'route' && S.route) {
+      networkMode('route', S.route);
+      var r = net.routes[S.route];
+      var dir = r.dirs[S.routeDir] ? S.routeDir : 'fwd';
+      var path = decodeAll(r.dirs[dir].poly);
+      polyline(path, { strokeColor: '#ffffff', strokeWeight: 10, strokeOpacity: 1, zIndex: 20 });
+      polyline(path, { strokeColor: r.color, strokeWeight: 6, strokeOpacity: 1, zIndex: 21 });
+      var ids = r.dirs[dir].stops;
+      ids.forEach(function (id, i) { stopLabel(id, r.color, i === 0 || i === ids.length - 1); });
+      if (!opts.keepView) fitTo(path);
+    } else if (j) {
+      networkMode('journey');
+      drawJourney(j, !opts.keepView);
+    } else {
+      networkMode('all');
+      endpointMarkers(S.from, S.to);
+      var pts = [S.from, S.to].filter(Boolean);
+      if (!opts.keepView && pts.length === 2) fitTo(pts.map(function (p) { return { lat: p.lat, lng: p.lng }; }));
+      else if (!opts.keepView && pts.length === 1) { G.map.panTo(pts[0]); if (G.map.getZoom() < 14) G.map.setZoom(14); }
+    }
+  }
+
+  function drawJourney(j, fit) {
+    var all = [];
+    j.legs.forEach(function (leg, i) {
+      if (leg.type === 'bus') {
+        var path = decodeAll(leg.polylines);
+        polyline(path, { strokeColor: '#ffffff', strokeWeight: 10, strokeOpacity: 1, zIndex: 20 });
+        polyline(path, { strokeColor: leg.color, strokeWeight: 6, strokeOpacity: 1, zIndex: 21 });
+        all = all.concat(path);
+      } else {
+        // Google's street-by-street path; a straight line until it's in.
+        var path2 = legWalk(leg).path || [leg.from, leg.to];
+        if (leg.type === 'tuk') tukLine(path2); else walkLine(path2, '#1e2633');
+        all = all.concat(path2);
+      }
+    });
+    var buses = j.legs.filter(function (l) { return l.type === 'bus'; });
+    buses.forEach(function (b, k) {
+      // The halts in between, in the route's colour (where you get on and off are drawn bigger, named).
+      b.stopIds.slice(1, -1).forEach(function (id) { tripDot(id, b.color); });
+      stopLabel(b.board, b.color, true);
+      stopLabel(b.alight, b.color, k === buses.length - 1 || b.alight !== buses[k + 1].board);
+    });
+    endpointMarkers(S.result.from, S.result.to);
+    if (!fit) return;
+    // With the steps showing there's only a strip of map: the way to your first stop and the bus coming there. Otherwise the whole trip.
+    var first = firstBus(j), bus = first && S.view === 'detail' && mobileMQ.matches && sheetState === 'steps' ? busByReg(first.source === 'live' && first.bus.reg) : null;
+    if (S.view === 'detail' && mobileMQ.matches && sheetState === 'steps' && first && j.riding == null) {
+      var near = [S.result.from, net.stops[first.board]];
+      if (bus && MP.haversine(bus, near[1]) < 6000) near.push(bus);
+      fitTo(near.map(function (p) { return { lat: p.lat, lng: p.lng }; }));
+    } else fitTo(all.concat([S.result.from, S.result.to]));
+  }
+
+  /* ---------- popups ---------- */
+
+  function popupActions(point) {
+    return h('div', { class: 'acts' },
+      h('button', { class: 'chip-btn', type: 'button', onClick: function () { setPoint('from', point); G.iw.close(); } }, icon('trip_origin'), t('pop.fromHere')),
+      h('button', { class: 'chip-btn', type: 'button', onClick: function () { setPoint('to', point); G.iw.close(); } }, icon('location_on'), t('pop.toHere')));
+  }
+
+  // Buses at this pole ("CM03 → Kadawatha"), then those stopping across the road.
+  function openStopPopup(id) {
+    if (!G.ok) return;
+    var s = net.stops[id];
+    var here = [];
+    haltCodes(id).forEach(function (c) {
+      servesAt[c].forEach(function (x) {
+        if (!here.some(function (y) { return y.route === x.route && y.dir === x.dir; })) here.push(x);
+      });
+    });
+    var all = servedNear(s, 80);
+    var across = all.filter(function (x) {
+      return !here.some(function (y) { return y.route === x.route && y.dir === x.dir; });
+    });
+    function rows(list) {
+      return list.map(function (x) {
+        return h('button', {
+          type: 'button', class: 'pop-row', 'aria-label': t('pop.showRoute', { route: x.route, to: dirTo(x.route, x.dir) }),
+          onClick: function () { G.iw.close(); openRoute(x.route, x.dir); }
+        }, badge(x.route), h('span', { text: t('towards', { to: dirTo(x.route, x.dir) }) }));
+      });
+    }
+    var st = stations[stationOf[id]];
+    var node = h('div', { class: 'stop-pop' },
+      h('h3', { text: stopName(id) }),
+      h('div', { class: 'pop-rows' }, rows(here)),
+      across.length ? h('div', { class: 'pop-sub', text: t('pop.across') }) : null,
+      across.length ? h('div', { class: 'pop-rows' }, rows(across)) : null,
+      h('button', { type: 'button', class: 'chip-btn', style: 'margin-bottom:8px', onClick: function () { openStop(id); } }, icon('schedule'), t('stop.times')),
+      popupActions({ lat: s.lat, lng: s.lng, name: stopName(id), stopId: id, station: st ? st.key : null }));
+    G.iw.setOptions({ content: node, position: { lat: s.lat, lng: s.lng }, pixelOffset: new google.maps.Size(0, -6) });
+    G.iw.open({ map: G.map });
+  }
+
+  function openPointPopup(p) {
+    var node = h('div', { class: 'stop-pop' },
+      h('h3', { text: t('pop.droppedPin') }),
+      h('div', { class: 'muted', style: 'font-size:12px;margin-bottom:10px', text: p.lat.toFixed(5) + ', ' + p.lng.toFixed(5) }),
+      popupActions(p));
+    G.iw.setOptions({ content: node, position: p, pixelOffset: new google.maps.Size(0, 0) });
+    G.iw.open({ map: G.map });
+  }
+
+  // A walk or tuk leg: Google's real route (distance, time and path) once it's in, else the planner's
+  // estimate (straight line × 1.3).
+  function legWalk(leg) {
+    var w = GR.walkNow(leg.from, leg.to, leg.type);
+    return w ? { m: w.m, sec: w.sec, path: w.path, estimated: false } : { m: leg.m, sec: 0, path: null, estimated: true };
+  }
+  /* =====================================================================
+   * Search box + suggestions
+   * =================================================================== */
+
+  var sugItems = [], sugIndex = -1, sugTimer = null, sugSeq = 0;
+
+  function inputFor(which) { return which === 'from' ? fromInput : toInput; }
+
+  // Spelling varies: Ratmalana or Rathmalana, Dehiwela or Dehiwala, Ja-Ela or Ja Ela, Mt or Mount Lavinia. Both sides are
+  // brought to one plain form before they're compared; other scripts pass through unchanged.
+  function plain(s) {
+    return String(s).toLowerCase().normalize('NFC').replace(/\bmt\b\.?/g, 'mount').replace(/\bstn\b\.?/g, 'station').replace(/\bjn\b\.?|\bjunc\b\.?/g, 'junction')
+      .replace(/([bcdgjkpt])h/g, '$1').replace(/w/g, 'v').replace(/ee|ie|ea/g, 'i').replace(/oo/g, 'u').replace(/(.)\1+/g, '$1').replace(/[^a-z0-9\u0d80-\u0dff\u0b80-\u0bff]+/g, '');
+  }
+  // How many letters apart two words are, up to `most`.
+  function apart(a, b, most) {
+    if (Math.abs(a.length - b.length) > most) return most + 1;
+    var row = [], i, j;
+    for (j = 0; j <= b.length; j++) row.push(j);
+    for (i = 1; i <= a.length; i++) {
+      var prev = row[0], low = row[0] = i;
+      for (j = 1; j <= b.length; j++) { var was = row[j]; row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = was; low = Math.min(low, row[j]); }
+      if (low > most) return most + 1;
+    }
+    return row[b.length];
+  }
+
+  function localStopMatches(q) {
+    q = q.trim();
+    if (!q) return [];
+    var low = q.toLowerCase(), key = plain(q), scored = [];
+    // As typed first, then in its plain form, then a letter or two out.
+    function score(text) {
+      var k = text.toLowerCase(), i = k.indexOf(low);
+      if (i >= 0) return { score: (i === 0 ? 0 : /[\s(\-\/]/.test(k[i - 1]) ? 1 : 2) * 100 + k.length, at: i };
+      if (key.length < 2) return null;
+      var p = plain(text), n = p.indexOf(key);
+      if (n >= 0) return { score: (n === 0 ? 3 : 4) * 100 + k.length, at: -1 };
+      if (key.length < 5) return null;
+      var most = key.length > 7 ? 2 : 1, off = Math.min(apart(key, p.slice(0, key.length), most), apart(key, p.slice(0, key.length + 1), most));
+      return off <= most ? { score: 500 + off * 50 + k.length, at: -1 } : null;
+    }
+    // Stations match in any of the three languages; the name shown is in the chosen one.
+    Object.keys(stations).forEach(function (k) {
+      var st = stations[k], shown = stationName(st), best = null;
+      [shown, st.name, st.si, st.ta].forEach(function (name, n) {
+        if (!name) return;
+        var m = score(name);
+        if (m && (!best || m.score < best.score)) best = { score: m.score, at: n === 0 || name === shown ? m.at : -1 };
+      });
+      if (best) scored.push({ st: st, score: best.score, at: best.at });
+    });
+    (window.METRO_DATA.places || []).forEach(function (pl) {
+      var m = score(pl.name);
+      if (m) scored.push({ pl: pl, score: m.score + 1, at: m.at });
+    });
+    scored.sort(function (a, b) { return a.score - b.score; });
+    // A station is the stop on both sides of the road; the planner walks you to the right pole.
+    // A landmark is Lanka Metro's own: tied to its nearest stop, with their walking distance.
+    return scored.slice(0, 6).map(function (x) {
+      var match = x.at >= 0 ? [x.at, x.at + q.length] : null;
+      if (x.pl) return { kind: 'landmark', place: x.pl, main: x.pl.name, match: match, score: x.score };
+      return { kind: 'stop', station: x.st, main: stationName(x.st), match: match, routes: x.st.routes, score: x.score };
+    });
+  }
+
+  // Places API (New) over plain HTTPS, so it can use its own key (the map's library would use the map's).
+  async function placesFetch(url, fieldMask, payload) {
+    var headers = { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY };
+    if (fieldMask) headers['X-Goog-FieldMask'] = fieldMask;
+    var res = await fetch(url, payload
+      ? { method: 'POST', headers: headers, body: JSON.stringify(payload) }
+      : { headers: headers });
+    if (!res.ok) throw new Error('Places API ' + res.status);
+    return res.json();
+  }
+
+  // Groups the typing and the final lookup into one billed session.
+  function newSessionToken() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return (Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 36);
+  }
+
+  async function googleMatches(q, seq) {
+    if (!PLACES_KEY || !G.placesOk || q.trim().length < 3) return [];
+    try {
+      if (!G.token) G.token = newSessionToken();
+      var res = await placesFetch('https://places.googleapis.com/v1/places:autocomplete', null, {
+        input: q, sessionToken: G.token, includedRegionCodes: ['lk'], languageCode: I.lang,
+        locationBias: { circle: { center: { latitude: COLOMBO.lat, longitude: COLOMBO.lng }, radius: 35000 } }
+      });
+      if (seq !== sugSeq) return null;
+      return (res.suggestions || []).filter(function (s) { return s.placePrediction; }).slice(0, 5).map(function (s) {
+        var p = s.placePrediction;
+        var sf = p.structuredFormat || {};
+        var main = sf.mainText || p.text;
+        var m = main.matches && main.matches[0];
+        return {
+          kind: 'place', placeId: p.placeId,
+          main: main.text,
+          sub: sf.secondaryText ? sf.secondaryText.text : '',
+          match: m ? [m.startOffset || 0, m.endOffset] : null
+        };
+      });
+    } catch (e) {
+      console.warn(e);
+      if (G.placesOk) toast(t('toast.placesOff'), 6000);
+      G.placesOk = false;
+      return [];
+    }
+  }
+
+  function openSuggest(which) {
+    S.active = which;
+    var q = inputFor(which).value;
+    var seq = ++sugSeq;
+    var base = [];
+    if (!q.trim() && 'geolocation' in navigator) base.push({ kind: 'me', main: t('search.yourLocation') });
+    if (!q.trim()) base = base.concat(recent().map(function (p) { return { kind: 'recent', main: pointName(p), place: p }; }));
+    var local = localStopMatches(q);
+    renderSuggest(base.concat(local), q, true);
+    clearTimeout(sugTimer);
+    // Google counts every request against the daily limit, so ask only once typing pauses for 0.6 s.
+    if (q.trim().length >= 3 && PLACES_KEY && G.placesOk) {
+      sugTimer = setTimeout(async function () {
+        var remote = await googleMatches(q, seq);
+        if (remote === null || seq !== sugSeq || S.active !== which) return;
+        // Google's own entry for a bus stop we already list would be a second row for the same place.
+        var near = local.slice(0, remote.length ? 3 : 5);
+        renderSuggest(base.concat(near, remote), q, false);
+      }, 600);
+    }
+  }
+
+  function boldMatch(text, match) {
+    if (!match) return [text];
+    return [text.slice(0, match[0]), h('b', { text: text.slice(match[0], match[1]) }), text.slice(match[1])];
+  }
+
+  function renderSuggest(items, q, pending) {
+    sugItems = items; sugIndex = -1;
+    suggestEl.textContent = '';
+    items.forEach(function (it, i) {
+      var ico, sub;
+      if (it.kind === 'me') { ico = h('span', { class: 'sug-ico me' }, icon('my_location')); sub = null; }
+      else if (it.kind === 'recent') { ico = h('span', { class: 'sug-ico' }, icon('schedule')); sub = null; }
+      else if (it.kind === 'landmark') {
+        ico = h('span', { class: 'sug-ico' }, icon('location_on'));
+        sub = h('div', { class: 'sug-sub', text: t('sug.landmark', { dist: fmtDist(it.place.walk), stop: stopName(it.place.stop) }) });
+      } else if (it.kind === 'stop') {
+        ico = h('span', { class: 'sug-ico' }, icon('directions_bus'));
+        sub = h('div', { class: 'sug-sub' }, h('span', { text: t('sug.metroStop') }), it.routes.map(function (r) { return badge(r, { sm: true }); }));
+      } else {
+        ico = h('span', { class: 'sug-ico' }, icon('location_on'));
+        sub = h('div', { class: 'sug-sub', text: it.sub });
+      }
+      suggestEl.appendChild(h('button', {
+        class: 'sug', type: 'button', role: 'option', id: 'sug-' + i, tabindex: '-1',
+        onMousedown: function (e) { e.preventDefault(); },
+        onClick: function () { chooseSuggestion(it); }
+      }, ico, h('div', { class: 'sug-text' }, h('div', { class: 'sug-main' }, boldMatch(it.main, it.match)), sub)));
+    });
+    if (!items.length && q.trim()) {
+      var note = !PLACES_KEY || !G.placesOk ? t('sug.noMatch')
+        : q.trim().length < 3 ? t('sug.keepTyping') : t(pending ? 'sug.searching' : 'sug.nothing');
+      suggestEl.appendChild(h('div', { class: 'sug-note', text: note }));
+    }
+    suggestEl.hidden = !suggestEl.childNodes.length;
+    inputFor(S.active).setAttribute('aria-expanded', String(!suggestEl.hidden));
+  }
+
+  function closeSuggest() {
+    suggestEl.hidden = true;
+    fromInput.setAttribute('aria-expanded', 'false');
+    toInput.setAttribute('aria-expanded', 'false');
+  }
+
+  function moveSuggest(delta) {
+    var btns = suggestEl.querySelectorAll('.sug');
+    if (!btns.length) return;
+    sugIndex = (sugIndex + delta + btns.length) % btns.length;
+    btns.forEach(function (b, i) { b.classList.toggle('active', i === sugIndex); });
+    inputFor(S.active).setAttribute('aria-activedescendant', 'sug-' + sugIndex);
+    btns[sugIndex].scrollIntoView({ block: 'nearest' });
+  }
+
+  async function chooseSuggestion(it) {
+    var which = S.active;
+    closeSuggest();
+    function put(p) { setPoint(which, p); }
+    if (it.kind === 'landmark') {
+      var ps = net.stops[it.place.stop];
+      put({ lat: ps.lat, lng: ps.lng, name: it.place.name, via: { stop: ps.id, walk: it.place.walk } });
+    } else if (it.kind === 'stop') {
+      put({ lat: it.station.lat, lng: it.station.lng, name: stationName(it.station), station: it.station.key });
+    } else if (it.kind === 'recent') {
+      put(Object.assign({}, it.place));
+    } else if (it.kind === 'me') {
+      useMyLocation(which, put);
+    } else if (it.kind === 'place') {
+      try {
+        // Only 'location' (Essentials tier). The name comes free from the suggestion text;
+        // asking for displayName would bill this lookup at the pricier Pro tier.
+        var place = await placesFetch('https://places.googleapis.com/v1/places/' + encodeURIComponent(it.placeId) +
+          (G.token ? '?sessionToken=' + encodeURIComponent(G.token) : ''), 'location');
+        G.token = null;   // the session ends with the details request
+        put({ lat: place.location.latitude, lng: place.location.longitude, name: it.main });
+      } catch (e) {
+        console.warn(e);
+        toast(t('toast.placeLookup'));
+      }
+    }
+  }
+
+  function setPoint(which, p) {
+    S[which] = p;
+    inputFor(which).value = p ? pointName(p) : '';
+    syncClearButtons();
+    if (S.from && S.to) { runPlan(); return; }
+    // Where to, with the start left empty: from where you are, as the box says.
+    if (p && which === 'to' && !fromInput.value && 'geolocation' in navigator) { useMyLocation('from'); return; }
+    if (p && !S[which === 'from' ? 'to' : 'from']) {
+      var other = inputFor(which === 'from' ? 'to' : 'from');
+      if (!mobileMQ.matches) other.focus();
+    }
+    if (S.view !== 'route') { S.view = 'home'; S.stop = null; S.result = null; S.sel = -1; renderPanel(); }
+    refreshMap();
+  }
+
+  function syncClearButtons() {
+    document.querySelectorAll('.clear-btn').forEach(function (b) {
+      b.hidden = !inputFor(b.getAttribute('data-for')).value;
+    });
+  }
+
+  function bindInput(which) {
+    var input = inputFor(which);
+    input.addEventListener('focus', function () { input.select(); openSuggest(which); });
+    input.addEventListener('input', function () {
+      syncClearButtons();
+      if (S[which] && input.value !== pointName(S[which])) S[which] = null;
+      openSuggest(which);
+    });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(-1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        var it = sugItems[sugIndex >= 0 ? sugIndex : 0];
+        if (it) chooseSuggestion(it);
+      } else if (e.key === 'Escape') { closeSuggest(); input.blur(); }
+    });
+    input.addEventListener('blur', function () {
+      setTimeout(function () {
+        if (document.activeElement === fromInput || document.activeElement === toInput) return;
+        closeSuggest();
+        if (S[which]) input.value = pointName(S[which]);   // restore the chosen name if the user wandered off
+        else if (input.value.trim()) pickTyped(which, input.value);
+        syncClearButtons();
+      }, 150);
+    });
+  }
+
+  // Typed, but nothing picked from the list: take the stop it plainly means, else say what to do.
+  function pickTyped(which, text) {
+    var m = localStopMatches(text)[0];
+    if (m && m.kind === 'stop' && (plain(m.main) === plain(text) || m.score >= 500)) {
+      setPoint(which, { lat: m.station.lat, lng: m.station.lng, name: stationName(m.station), station: m.station.key });
+    } else toast(t('toast.pick'));
+  }
+
+  /* =====================================================================
+   * Planning. trips.js finds the trips and keeps their times; this file only shows them, and works
+   * out no time of its own.
+   * =================================================================== */
+
+  var TR;   // set at the start, below
+
+  // The buses and today's timetable, or as much as comes: trips.js waits for this before it answers.
+  function ready() {
+    var jobs = window.METRO_DATA.routes.map(function (r) { return TT.load(r); });
+    if (!live.buses || Date.now() - (live.lastGood || 0) > 60000) jobs.push(pollLive());
+    return Promise.all(jobs);
+  }
+
+  async function runPlan() {
+    if (!S.from || !S.to) return;
+    var seq = ++planSeq, from = S.from, to = S.to, when = S.when;
+    // A time that has gone by since it was chosen means now.
+    if (when && !when.by && when.day + when.min * 60000 <= Date.now()) when = S.when = null;
+    S.view = 'loading'; S.sel = -1; S.result = null; S.editing = false;
+    renderPanel(); setSheet('peek');
+    var r = await TR.plan(from, to, when);
+    if (seq !== planSeq || !S.from || !S.to) return;
+    S.result = r;
+    S.open = {}; S.depLeg = null; S.ride = {}; S.seen = {}; S.done = {}; S.notOn = {}; S.me = {};
+    S.view = 'results'; S.sel = r.all.length ? 0 : -1;
+    remember(from); remember(to);
+    track('trip-planned', { from: pointKind(from), to: pointKind(to), options: r.all.filter(function (o) { return !o.direct; }).length, when: when ? when.by ? 'by' : 'leave' : r.when ? 'next-day' : 'now' });
+    renderPanel(); body.scrollTop = 0;
+    refreshMap();
+    if (r.guess) settle(r, when);
+    // Nothing by bus alone: say why. No stop near, no way there, or only with a tuk at this hour (then the next day's first buses are a tap away).
+    if (!r.all.some(function (o) { return o.kind === 'bus'; })) {
+      r.dead = TR.why(from, to);
+      if (r.dead.what === 'none' && r.all.some(function (o) { return o.kind === 'tuk'; })) r.dead = { what: 'tuk' };
+      renderPanel();
+    }
+  }
+  // Answered with a usual day's times because that day's timetable was slow to come: once it's in, the list is made again.
+  async function settle(r, when) {
+    await Promise.all(window.METRO_DATA.routes.map(function (x) { return TT.load(x, Math.max(0, TR.daysTo(r.when))); }));
+    var r2 = await TR.plan(r.from, r.to, when);
+    if (S.result !== r || S.view !== 'results' || r2.guess) return;
+    S.result = r2; S.sel = r2.all.length ? 0 : -1;
+    updatePanel(); refreshMap({ keepView: true });
+  }
+  // Without a tuk: the first buses of the next day.
+  function nextDay(r) {
+    var day = (r.when ? r.when.day : TT.dayStart(Date.now())) + TT.DAY;
+    S.when = { day: day, min: 180, first: true };
+    runPlan();
+  }
+
+  function currentJourney(preview) {
+    if (!S.result) return null;
+    var i = preview != null ? preview : S.sel;
+    if ((S.view === 'results' || S.view === 'detail') && i >= 0) return S.result.all[i] || null;
+    return null;
+  }
+
+  // How far you've got on the open trip: on one of its buses, off one and waiting for the next, or there. Known from a tap or from
+  // your location, never guessed from a bus going by: a bus passing your stop says nothing about you. It only moves forward.
+  // Before the first bus: how far you still have to walk, if your location is on.
+  function progress() {
+    if (S.view !== 'detail' || !S.result || S.sel < 0) return null;
+    var o = S.result.all[S.sel], n = 0, at = null, first = null;
+    if (!o || o.direct) return null;
+    o.legs.forEach(function (leg, idx) {
+      if (leg.type !== 'bus') return;
+      var key = legKey(idx), on = rideBus(leg, key), b = on && on.bus_id && !on.old && busById(on.bus_id);
+      first = first || leg;
+      if (on) at = { trip: o.id, leg: n, key: leg.patternKey, bus: b ? b.registration_number : null, along: on.along, seen: on.seen || null };
+      else if (S.done[key] || (S.me[key] && S.me[key].done)) at = { trip: o.id, leg: n + 1, waiting: true };
+      n++;
+    });
+    if (at) { if (at.leg >= n) at.finished = true; return at; }
+    return me.on && me.fix && me.fix.acc <= 100 ? { trip: o.id, away: MP.haversine(me.fix, net.stops[first.board]) } : null;
+  }
+
+  // Everything on the screen timed again, from where the buses are now.
+  function retime() {
+    if (!S.result || !TR || (S.view !== 'results' && S.view !== 'detail')) return;
+    TR.retime(S.result, progress());
+  }
+  function busById(id) { return (live.buses || []).filter(function (b) { return b.bus_id === id; })[0] || null; }
+  function busByReg(reg) { return reg ? (live.buses || []).filter(function (b) { return b.registration_number === reg; })[0] || null : null; }
+
+  // Google's traffic for the buses in the open trip, or in the first options: asked for again when it's old.
+  function needTraffic() {
+    if (!S.result || S.result.when || document.visibilityState !== 'visible') return;
+    var list = S.view === 'detail' ? [S.result.all[S.sel]] : S.view === 'results' ? S.result.all.slice(0, 2) : [], asked = {};
+    list.forEach(function (o) {
+      (o && !o.gone ? o.legs : []).forEach(function (l) {
+        if (l.type !== 'bus' || asked[l.patternKey]) return;
+        asked[l.patternKey] = true;
+        GR.loadTraffic(l.patternKey, dirGeom(l.routeId, l.patternKey.split(':')[1]));
+      });
+    });
+    if (list.length) window.METRO_DATA.routes.forEach(function (r) { TT.load(r); });   // half-hourly: Lanka Metro changes it during the day
+  }
+
+  /* ---------- places used lately, on this device only ---------- */
+  var RECENT = 'nexthalt.recent';
+  function recent() { try { return JSON.parse(localStorage.getItem(RECENT)) || []; } catch (e) { return []; } }
+  function remember(p) {
+    if (pointKind(p) === 'my-location' || pointKind(p) === 'map-pin') return;
+    var list = recent().filter(function (x) { return x.name !== p.name; });
+    list.unshift({ lat: p.lat, lng: p.lng, name: p.name, station: p.station, via: p.via });
+    try { localStorage.setItem(RECENT, JSON.stringify(list.slice(0, 5))); } catch (e) {}
+  }
+
+  /* ---------- when: now, leaving at a time, or to be there by one ----------
+   * S.when is what you asked for: null for now, else { day (that day's midnight in Colombo, ms), min, by }. S.result.when is the
+   * moment the trips on the screen are for: not always the same, as when today's buses are over. */
+  var DAY_MS = 24 * 60 * 60 * 1000, COLOMBO = 330 * 60 * 1000;
+  function midnight() { return Math.floor((Date.now() + COLOMBO) / DAY_MS) * DAY_MS - COLOMBO; }
+  function minuteNow() { return Math.floor((Date.now() - midnight()) / 60000); }
+  // Our own names: phones often have none for Sinhala, and fall back to English.
+  var DATES = {
+    en: { days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] },
+    si: { days: ['ඉරිදා', 'සඳුදා', 'අඟහ', 'බදාදා', 'බ්‍රහස්', 'සිකු', 'සෙන'], months: ['ජන', 'පෙබ', 'මාර්තු', 'අප්‍රේල්', 'මැයි', 'ජූනි', 'ජූලි', 'අගෝ', 'සැප්', 'ඔක්', 'නොවැ', 'දෙසැ'] },
+    ta: { days: ['ஞாயி', 'திங்', 'செவ்', 'புத', 'வியா', 'வெள்', 'சனி'], months: ['ஜன', 'பிப்', 'மார்', 'ஏப்', 'மே', 'ஜூன்', 'ஜூலை', 'ஆக', 'செப்', 'அக்', 'நவ', 'டிச'] }
+  };
+  // "Fri 1 Jan", in the chosen language.
+  function dateWord(day) {
+    var d = new Date(day + COLOMBO), w = DATES[I.lang] || DATES.en;
+    return w.days[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + w.months[d.getUTCMonth()];
+  }
+  function dayWord(day, inside) { var n = Math.round((day - midnight()) / DAY_MS); return n === 0 ? t(inside ? 'day.todayIn' : 'day.today') : n === 1 ? t(inside ? 'day.tomorrowIn' : 'day.tomorrow') : dateWord(day); }
+  function whenText(w) {
+    if (!w) return S.view === 'results' && S.result ? t('results.now', { time: clockNow(S.result.now) }) : t('when.now');
+    return w.first ? t('when.first', { day: dayWord(w.day, true) }) : t(w.by ? 'when.arriveBy' : 'when.leaveAt', { day: dayWord(w.day, w.by), time: clockNow(w.min) });
+  }
+  function whenButton(w) {
+    return h('button', { class: 'chip-btn when-btn', type: 'button', 'aria-haspopup': 'dialog', onClick: openWhen }, icon('schedule'), h('span', { text: whenText(w) }), icon('expand_more'));
+  }
+  // The one under the two boxes on the start page.
+  function syncWhen() {
+    var row = $('#when-row');
+    row.textContent = '';
+    row.appendChild(whenButton(S.when));
+  }
+
+  function openWhen() {
+    var form = $('#when-form'), was = S.result && S.view !== 'home' ? S.result.when : S.when, today = midnight(), next = (Math.floor(minuteNow() / 15) + 1) * 15;
+    // Late in the evening most people mean the morning.
+    var pick = was ? { mode: was.by ? 'by' : 'leave', day: was.day, min: was.first ? 8 * 60 : was.min } : next >= 21 * 60 ? { mode: 'leave', day: today + DAY_MS, min: 8 * 60 } : { mode: 'leave', day: today, min: Math.max(next, 5 * 60) };
+    function radio(name, value, label, on, change) {
+      var i = h('input', { type: 'radio', name: name, value: String(value) });
+      i.checked = on;
+      i.addEventListener('change', change);
+      return h('label', { class: 'kind' }, i, h('span', { text: label }));
+    }
+    var time = h('input', { type: 'time', id: 'when-time', required: true }), more = h('div', { class: 'when-more' });
+    time.value = ('0' + Math.floor(pick.min / 60)).slice(-2) + ':' + ('0' + pick.min % 60).slice(-2);
+    function mode(m) { return function () { pick.mode = m; more.hidden = m === 'now'; }; }
+    var days = [];
+    for (var n = 0; n < 7; n++) days.push(today + n * DAY_MS);
+    append(more, [
+      h('fieldset', { class: 'kinds' }, h('legend', { class: 'field-label', text: t('when.day') }), days.map(function (d) {
+        return radio('when-day', d, dayWord(d), d === pick.day, function () { pick.day = d; });
+      })),
+      h('label', { class: 'field-label', for: 'when-time', text: t('when.time') }), time]);
+    form.textContent = '';
+    append(form, [
+      h('fieldset', { class: 'kinds' }, h('legend', { class: 'sr-only', text: t('when.title') }),
+        radio('when-mode', 'now', t('when.now'), false, mode('now')), radio('when-mode', 'leave', t('when.leave'), pick.mode === 'leave', mode('leave')), radio('when-mode', 'by', t('when.by'), pick.mode === 'by', mode('by'))),
+      more, h('button', { class: 'btn primary block', type: 'submit' }, t(S.from && S.to ? 'when.show' : 'when.done'))]);
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      var p = /^(\d+):(\d+)/.exec(time.value), min = p ? p[1] * 60 + +p[2] : null;
+      if (pick.mode !== 'now' && min == null) { time.focus(); return; }
+      var past = pick.mode !== 'now' && pick.day === midnight() && min <= minuteNow();
+      S.when = pick.mode === 'now' || past ? null : { day: pick.day, min: min, by: pick.mode === 'by' };
+      closeDialog($('#when'));
+      if (past) toast(t('when.passed'));
+      track('when', { mode: past ? 'past' : pick.mode, days: Math.round((pick.day - midnight()) / DAY_MS) });
+      syncWhen();
+      if (S.from && S.to) runPlan();
+    };
+    openDialog($('#when'), 'input:checked');
+  }
+
+  // Said once above the list when it isn't for the moment you asked for, or that day's buses aren't settled yet.
+  function whenNotes(r) {
+    var out = [], w = r.when, a = r.asked;
+    if (r.over && w) {
+      var days = Math.round((w.day - midnight()) / DAY_MS), text = r.over === 'early' ? t('over.early', { time: clockNow(a.min) })
+        : a ? t('over.late', { time: clockNow(a.min), day: dayWord(a.day, true) }) : t(days <= 0 ? 'over.night' : 'over.today');
+      out.push(h('div', { class: 'dead' }, icon('directions_bus'), h('div', null, h('p', { class: 'dead-head', text: text }),
+        h('p', { text: r.over === 'early' ? t('over.thatDay') : t(days <= 0 ? 'over.firstToday' : days === 1 ? 'over.firstTomorrow' : 'over.firstOn', { day: dateWord(w.day) }) }))));
+    }
+    if (r.loose) out.push(h('div', { class: 'live-note' }, icon('info'), t('note.loose')));
+    return out;
+  }
+
+
+  /* =====================================================================
+   * Panel rendering
+   * =================================================================== */
+
+  function draw() {
+    if (S.view === 'loading') renderLoading();
+    else if (S.view === 'results') renderResults();
+    else if (S.view === 'detail') renderDetail();
+    else if (S.view === 'route') renderRoute();
+    else if (S.view === 'stop') renderStop();
+    else if (S.view === 'saved') renderSaved();
+    else renderHome();
+  }
+  function renderPanel() {
+    body.textContent = '';
+    syncCompact();
+    syncWhen();
+    draw();
+    document.documentElement.setAttribute('data-view', S.view);
+    if (S.view === 'loading') return;
+    if (savedBtn) renderSavedBtn();
+    saveTrip();
+    syncBack();
+  }
+  // New numbers in place: only the parts that changed are replaced, so the page doesn't jump, and what you were on stays in focus.
+  function updatePanel() {
+    var real = body, fresh = h('div'), at = [], el = document.activeElement, top = real.scrollTop;
+    for (var n = real.contains(el) && el !== real ? el : null; n && n !== real; n = n.parentNode) at.unshift([].indexOf.call(n.parentNode.childNodes, n));
+    body = fresh;
+    try { draw(); } finally { body = real; }
+    var olds = [].slice.call(real.childNodes), news = [].slice.call(fresh.childNodes);
+    news.forEach(function (x, i) {
+      if (!olds[i]) real.appendChild(x);
+      else if (olds[i].outerHTML !== x.outerHTML) real.replaceChild(x, olds[i]);
+    });
+    olds.slice(news.length).forEach(function (x) { real.removeChild(x); });
+    real.scrollTop = top;
+    if (at.length && !real.contains(document.activeElement)) {
+      var to = at.reduce(function (p, i) { return p && p.childNodes[i]; }, real);
+      if (to && to.focus) to.focus({ preventScroll: true });
+    }
+    saveTrip();
+  }
+
+  /* ---------- the phone's Back ----------
+   * One step back, like the arrow on the screen: other buses, steps, options, start page. While there's somewhere to go back
+   * to, one extra entry sits in the browser's history for Back to use up; at the start page Back leaves as usual. */
+  function goBack() {
+    if (S.view === 'stop') { closeStop(); return; }
+    if (S.view === 'detail' && S.depLeg != null) { S.depLeg = null; S.open.day = false; renderPanel(); return; }
+    if (S.view === 'detail') { S.view = 'results'; renderPanel(); setSheet('peek'); refreshMap(); return; }
+    if (S.view === 'route') { closeRoute(); return; }
+    if (S.view === 'saved') { S.view = S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : 'home'; renderPanel(); refreshMap(); return; }
+    planSeq++;                                        // a search still going is dropped; the two places stay in their boxes
+    S.view = 'home'; S.result = null; S.sel = -1;
+    renderPanel(); setSheet('peek'); refreshMap();
+  }
+  var backEntry = !!(history.state && history.state.nexthalt), skipPop = false, backTimer = null;
+  function openLayer() { return [].filter.call(document.querySelectorAll('.modal'), function (m) { return !m.hidden; })[0] || null; }
+  function syncBack() {
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function () {
+      var need = S.view !== 'home' || !!openLayer() || !menuEl.hidden;
+      if (need && !backEntry) { history.pushState({ nexthalt: true }, ''); backEntry = true; }
+      else if (!need && backEntry) { backEntry = false; skipPop = true; history.back(); }
+    }, 0);
+  }
+  window.addEventListener('popstate', function () {
+    if (skipPop) { skipPop = false; return; }
+    backEntry = false;
+    if (openLayer()) closeDialog(openLayer());
+    else if (!menuEl.hidden) closeMenu();
+    else if (S.view !== 'home') goBack();
+    syncBack();
+  });
+
+  /* ---------- the open trip survives a refresh ----------
+   * Kept in this tab only (sessionStorage: gone when the tab closes), for 3 hours: where from and to,
+   * which option, and whether you're on a bus. Per-leg state is keyed "option:leg", so it's stored
+   * by leg alone and re-keyed to the option's new number when the trip is planned again. */
+  var TRIP_KEY = 'nexthalt.trip', TRIP_TTL = 3 * 60 * 60 * 1000;
+  function saveTrip() {
+    try {
+      if (!S.from || !S.to) { sessionStorage.removeItem(TRIP_KEY); return; }
+      if ((S.view !== 'results' && S.view !== 'detail') || !S.result) return;   // a route page or saved list on top keeps it
+      var o = S.result.all[S.sel], pre = S.sel + ':';
+      var mine = function (x) {
+        var out = {};
+        Object.keys(x).forEach(function (k) { if (k.indexOf(pre) === 0) out[k.slice(pre.length)] = x[k]; });
+        return out;
+      };
+      sessionStorage.setItem(TRIP_KEY, JSON.stringify({
+        t: Date.now(), from: S.from, to: S.to, when: S.when, view: S.view, sig: o ? o.kind + ' ' + o.sig : null, shape: o ? o.whole || o.shape : null,
+        ride: mine(S.ride), seen: mine(S.seen), done: mine(S.done), notOn: mine(S.notOn), me: mine(S.me)
+      }));
+    } catch (e) {}
+  }
+  function restoreTrip() {
+    var saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(TRIP_KEY) || 'null'); } catch (e) {}
+    if (!saved || !saved.from || !saved.to || Date.now() - saved.t > TRIP_TTL) return false;
+    S.from = saved.from; S.to = saved.to; S.when = saved.when || null;
+    fromInput.value = pointName(S.from); toInput.value = pointName(S.to);
+    syncClearButtons();
+    Promise.resolve(runPlan()).then(function () {
+      if (!S.result || saved.view !== 'detail') return;
+      var o = S.result.all.filter(function (x) { return x.kind + ' ' + x.sig === saved.sig; })[0];
+      // Part-way through it, the trip itself is what matters, even if it would no longer be suggested from the start.
+      var on = Object.keys(saved.ride || {}).length + Object.keys(saved.done || {}).length + Object.keys(saved.me || {}).length > 0;
+      if (saved.shape && (on || o)) o = TR.keep(S.result, o, saved.shape, saved.sig) || o;
+      if (!o) return;
+      S.sel = o.id;
+      var back = function (x, into) { Object.keys(x || {}).forEach(function (leg) { into[o.id + ':' + leg] = x[leg]; }); };
+      back(saved.ride, S.ride); back(saved.seen, S.seen); back(saved.done, S.done); back(saved.notOn, S.notOn); back(saved.me, S.me);
+      S.view = 'detail';
+      track('trip-restored', { riding: on });
+      retime(); renderPanel(); setSheet('steps'); refreshMap();
+    });
+    return true;
+  }
+
+  // "Powered by Verité Intelligence" in About, linking to Verité Intelligence (the header has its own line).
+  var MAKER = 'Verité Intelligence', MAKER_URL = 'https://veriteintelligence.veriteresearch.org/';
+  function fillCredit(el) {
+    var parts = t('credit').split('{name}');
+    el.textContent = '';
+    append(el, [parts[0], h('a', { href: MAKER_URL, target: '_blank', rel: 'noopener' }, h('strong', { text: MAKER })), parts[1] || '']);
+    return el;
+  }
+  function syncCredit() { document.querySelectorAll('[data-credit]').forEach(fillCredit); }
+  syncCredit();
+
+  // Text naming Verité Research, with the name as a link: the translation has {org} where it goes.
+  var ORG = 'Verité Research', ORG_URL = 'https://www.veriteresearch.org/';
+  function syncOrgLinks() {
+    document.querySelectorAll('[data-org-link]').forEach(function (el) {
+      var parts = t(el.getAttribute('data-org-link')).split('{org}');
+      el.textContent = '';
+      append(el, [parts[0], h('a', { href: ORG_URL, target: '_blank', rel: 'noopener', text: ORG }), parts[1] || '']);
+    });
+  }
+  syncOrgLinks();
+
+  function liveDot() { return h('span', { class: 'live-dot', 'aria-hidden': 'true' }); }
+  function failToast(e) { console.warn(e); toast(t('toast.failed')); }
+
+  /* ---------- home ---------- */
+
+  // A one-line beta note on the home page until it's closed (remembered on this device).
+  var BETA_KEY = 'nexthalt.betaNoteClosed';
+  function betaNote() {
+    try { if (localStorage.getItem(BETA_KEY) === '1') return null; } catch (e) {}
+    return h('div', { class: 'beta-note' },
+      h('span', { class: 'beta' , text: t('app.beta') }),
+      h('span', { class: 'beta-text' }, t('home.beta'), ' ',
+        h('a', { href: '#', onClick: function (e) { e.preventDefault(); openAbout(); } }, t('home.betaMore')), ' · ',
+        h('a', { href: '#', onClick: function (e) { e.preventDefault(); openFeedback(); } }, t('menu.feedback'))),
+      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': t('common.close'), onClick: function () {
+        try { localStorage.setItem(BETA_KEY, '1'); } catch (e) {}
+        track('beta-note-closed');
+        renderPanel();
+      } }, icon('close')));
+  }
+
+  function renderHome() {
+    append(body, freeCard());
+    append(body, betaNote());
+    var saved = ACC.state().routes;
+    if (saved.length) {
+      append(body, [
+        h('div', { class: 'section-head' }, h('h2', { text: t('home.saved') }),
+          saved.length > 3 ? h('button', { class: 'text-link', type: 'button', onClick: openSaved }, t('home.seeAll', { n: saved.length })) : null),
+        savedList(saved.slice(0, 3))
+      ]);
+    }
+    append(body, [
+      h('div', { class: 'section-head' }, h('h2', { text: t('home.routes') }),
+        h('span', { class: 'muted', text: t('home.routeCount', { n: window.METRO_DATA.routes.length }) })),
+      h('ul', { class: 'route-list' }, window.METRO_DATA.routes.map(function (r) {
+        var m = r.dirs.fwd.m.reduce(function (a, b) { return a + b; }, 0);
+        return h('li', null, h('button', { class: 'route-item', type: 'button', onClick: function () { openRoute(r.id); } },
+          badge(r.id, { lg: true }),
+          h('div', { class: 'ri-text' },
+            h('div', { class: 'ri-name', text: routeName(r.id) }),
+            h('div', { class: 'ri-sub', text: t('home.routeFacts', { stops: t('stops', { n: r.dirs.fwd.stops.length }), dist: fmtDist(m) }) })),
+          fillLiveCount(h('span', { class: 'ri-live', 'data-live-route': r.id })), icon('chevron_right', 'go')));
+      }), (window.METRO_DATA.suspended || []).map(function (r) {
+        // Suspended by Lanka Metro: named here so people know, but not in trips, search or the map.
+        return h('li', { class: 'route-item off' }, h('span', { class: 'badge lg', text: r.id }),
+          h('div', { class: 'ri-text' },
+            h('div', { class: 'ri-name', text: I.has('route.' + r.id) ? t('route.' + r.id) : r.name }),
+            h('div', { class: 'ri-sub', text: t('home.suspended', { date: fmtDate(r.since) }) })));
+      })),
+      h('p', { class: 'lead-note' }, h('strong', { text: t('home.noTimes') }), ' ', h('span', { class: 'live-status', text: liveStatusText() })),
+      asAtLine()
+    ]);
+  }
+
+  // A route's buses on the road now: reporting live and on its path (not parked at a depot).
+  function fillLiveCount(el) {
+    el.textContent = '';
+    if (live.count == null) return el;
+    var n = live.byRoute[el.getAttribute('data-live-route')] || 0;   // every tracked bus, depot ones too
+    el.className = 'ri-live ' + (n ? 'ok' : 'none');
+    append(el, [liveDot(), t('home.live', { n: n })]);
+    return el;
+  }
+
+  /* ---------- saved routes ---------- */
+
+  function savedList(items) {
+    return h('ul', { class: 'saved-list' }, items.map(function (r) {
+      var routes = (r.routes || []).filter(function (id) { return net.routes[id]; });
+      return h('li', { class: 'saved-item' },
+        h('button', { class: 'saved-open', type: 'button', onClick: function () { openSavedRoute(r); } },
+          h('div', { class: 'saved-ends' }, h('span', { text: pointName(r.from) }), icon('arrow_forward'), h('span', { text: pointName(r.to) })),
+          routes.length ? h('div', { class: 'saved-routes' }, routes.map(function (id) { return badge(id, { sm: true }); })) : null),
+        h('button', {
+          class: 'icon-btn', type: 'button', 'aria-label': t('saved.remove', { from: pointName(r.from), to: pointName(r.to) }),
+          onClick: function () { ACC.remove(r.id).then(function () { toast(t('toast.removed')); }, failToast); }
+        }, icon('close')));
+    }));
+  }
+  function openSavedRoute(r) {
+    S.from = r.from; S.to = r.to;
+    fromInput.value = pointName(r.from); toInput.value = pointName(r.to);
+    syncClearButtons();
+    runPlan();
+  }
+  function openSaved() {
+    if (S.view !== 'saved') S.prevView = S.view;
+    S.view = 'saved';
+    renderPanel(); setSheet('peek'); body.scrollTop = 0;
+  }
+  function renderSaved() {
+    var st = ACC.state();
+    append(body, h('div', { class: 'detail-head' },
+      backBtn(t('common.back'), function () {
+        S.view = S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : 'home';
+        renderPanel(); refreshMap();
+      }),
+      h('div', { class: 'dh-text' }, h('div', { class: 'dh-title', text: t('saved.title') }),
+        h('div', { class: 'dh-sub', text: t(st.user ? 'saved.inAccount' : 'saved.onDevice') }))));
+    if (st.routes.length) append(body, savedList(st.routes));
+    else append(body, h('div', { class: 'empty' }, icon('bookmark'), h('p', { text: t('saved.empty') })));
+    if (!st.user && st.configured) {
+      append(body, h('div', { class: 'empty' }, h('p', { text: t('saved.signInHint') }),
+        h('button', { class: 'btn primary', type: 'button', onClick: function () { openSignIn(); } }, t('signin.button'))));
+    }
+  }
+
+  // Save the from/to pair (with the routes of the trip on screen, to show in the list).
+  function saveButton(o) {
+    var from = S.result.from, to = S.result.to, id = ACC.savedId(from, to);
+    return h('button', {
+      class: 'btn save' + (id ? ' saved' : ''), type: 'button', 'aria-pressed': String(!!id),
+      onClick: function () {
+        if (id) { ACC.remove(id).then(function () { toast(t('toast.removed')); }, failToast); return; }
+        var st = ACC.state();
+        track('route-saved');
+        ACC.save(from, to, o.routes).then(function () {
+          toast(t(!st.user && st.configured ? 'toast.savedDevice' : 'toast.saved'), 5000);
+        }, failToast);
+      }
+    }, icon('bookmark'), t(id ? 'save.saved' : 'save.short'));
+  }
+
+  // Home button: clear both places and any trip, back to the start page.
+  function goHomePage() {
+    planSeq++;   // drop a search still in progress
+    try { sessionStorage.removeItem(TRIP_KEY); } catch (e) {}
+    S.from = S.to = null; S.when = null; S.result = null; S.sel = -1; S.view = 'home'; S.route = null; S.stop = null;
+    S.open = {}; S.depLeg = null; S.editing = false; S.ride = {}; S.seen = {}; S.done = {}; S.notOn = {}; S.me = {};
+    fromInput.value = ''; toInput.value = '';
+    closeSuggest(); syncClearButtons();
+    live.highlight = null; highlightBus();
+    renderPanel(); refreshMap(); setSheet('peek'); body.scrollTop = 0;
+    if (G.ok) fitToNetwork();
+  }
+
+  function useMyLocation(which, done) {
+    done = done || function (p) { setPoint(which, p); };
+    if (!('geolocation' in navigator)) { inputFor(which).focus(); return; }
+    inputFor(which).value = t('search.finding');
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      done({ lat: pos.coords.latitude, lng: pos.coords.longitude, name: t('search.yourLocation') });
+      startMe(false, 'search');
+      onFix(pos);
+    }, function () {
+      inputFor(which).value = '';
+      toast(t('toast.noLocation'));
+      inputFor(which).focus();
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  }
+
+  function renderLoading() {
+    append(body, h('div', { class: 'list-head' }, h('div', { class: 'lh-text' }, h('div', { class: 'lh-title', text: t('results.finding') }))));
+    for (var i = 0; i < 3; i++) append(body, h('div', { class: 'skel' }, h('i'), h('i'), h('i')));
+  }
+
+  /* ---------- times and money in words ---------- */
+
+  // A phrase with something other than text in it (a route's plate): {name} is replaced by the node.
+  function tx(key, nodes) {
+    return t(key).split(/\{(\w+)\}/).map(function (part, i) { return i % 2 ? nodes[part] : part; });
+  }
+  // Minutes after midnight in Colombo -> "5:42". No am or pm: everything shown is in the next few hours, and the list says what time it is now.
+  function clock(m) { m = Math.floor(m) + 1440; return ((Math.floor(m / 60) % 12) || 12) + ':' + ('0' + m % 60).slice(-2); }
+  function clockNow(m) { return t(Math.floor(m / 60) % 24 < 12 ? 'time.am' : 'time.pm', { time: clock(m) }); }
+  function mins(n) { n = Math.max(1, Math.round(n)); return n < 60 ? t('time.min', { n: n }) : n % 60 ? t('time.hm', { h: Math.floor(n / 60), m: n % 60 }) : t('time.h', { h: n / 60 }); }
+  function whole(s) { return s.replace(/ /g, '\u00a0'); }   // "1 min" stays on one line
+  // "in 12 min", or the time when it's more than an hour off.
+  function soon(m) { if (S.result.when) return t('time.at', { time: clock(m) }); var d = Math.floor(m) - Math.floor(S.result.now); return d <= 0 ? t('time.now') : d <= 60 ? t('time.in', { time: whole(mins(d)) }) : t('time.at', { time: clock(m) }); }
+
+  function price(o) { return o.tukFare ? t('fare.about', { fare: fmtFare(o.fare + o.tukFare) }) : fmtFare(o.fare); }
+  function firstBus(o) { return o.legs.filter(function (l) { return l.type === 'bus'; })[0] || null; }
+  function ownStop(o) { return o.legs[0].type === 'bus'; }   // you start at the stop itself, so there's nothing to walk
+
+  // Where a time comes from, in a word, the same word everywhere: a bus we can see on the road, today's timetable, or a usual day's.
+  function source(from) { return h('span', { class: 'src ' + (from === 'live' ? 'ok' : 'none') }, from === 'live' ? liveDot() : icon('schedule'), t('word.' + from)); }
+
+  // A change that could go wrong: time is short, or the bus hasn't been seen when it should have been. And what that would mean.
+  function riskText(leg) {
+    var r = leg.risk, then = r.last ? t(r.tight ? 'warn.lost' : 'warn.ifnotLost') : r.arrive != null ? t(r.tight ? 'warn.missed' : 'warn.ifnot', { time: clock(r.arrive) }) : '';
+    return [r.tight ? t('warn.tight', { wait: whole(mins(Math.max(1, leg.wait))), stop: stopName(leg.board) }) : t('warn.unseen', { route: leg.routeId, time: clock(leg.dep) }), then].filter(Boolean).join(' ');
+  }
+  function riskyLeg(o) {
+    var list = o.legs.filter(function (l) { return l.risk && (l.risk.tight || l.risk.unseen) && !l.on; });
+    return list.sort(function (a, b) { return b.risk.tight - a.risk.tight || b.risk.p - a.risk.p; })[0] || null;
+  }
+
+  // A first bus that may not come, or that you'd have to run for.
+  function doubtText(o) {
+    var d = o.doubt, then = d.last ? t(d.unseen ? 'warn.ifnotLost' : 'warn.lost') : d.arrive != null ? t(d.unseen ? 'warn.ifnot' : 'warn.missed', { time: clock(d.arrive) }) : '';
+    return [d.unseen ? t('warn.unseen', { route: firstBus(o).routeId, time: clock(o.dep) }) : t('warn.rush', { wait: whole(mins(Math.max(1, d.spare))) }), then].filter(Boolean).join(' ');
+  }
+
+  // Why the bus isn't the one shown before.
+  function movedText(o) {
+    var m = o.moved;
+    return m.why === 'over' ? t('moved.over') : t('moved.' + m.why, { route: m.route, time: clock(m.dep) });
+  }
+
+  // Why you'd pick this one over the first.
+  function whyText(o) {
+    var w = o.why && o.why[0];
+    if (!w) return '';
+    if (w.what === 'sooner') return t('why.sooner', { time: mins(w.by) });
+    if (w.what === 'later') return t('why.later', { time: mins(w.by) });
+    if (w.what === 'changes') return t(o.transfers ? 'why.fewer' : 'why.direct');
+    if (w.what === 'walk') return t('why.walk', { dist: fmtDist(w.by) });
+    if (w.what === 'cheaper') return t('why.cheaper', { fare: fmtFare(Math.round(w.by)) });
+    return t('why.safer');
+  }
+
+  // Said once above the options or the steps when no bus is tracked.
+  function liveNote() {
+    var r = S.result;
+    if (!r || (!r.blind && !r.usual)) return null;
+    return h('div', { class: 'live-note' }, icon('cloud_off'), t(r.usual ? 'note.usual' : 'note.blind'));
+  }
+
+  // The tracked buses on their way to the stop where a leg gets on, nearest first.
+  function nextBuses(leg) {
+    var k = leg.patternKey.split(':');
+    return busesTo(k[0], k[1], net.routes[k[0]].dirs[k[1]].stops.indexOf(leg.board));
+  }
+
+  /* ---------- where the bus is among the stops ---------- */
+
+  // The last stop a bus has passed on its route direction, and the stop it's at (within 30 m), or -1.
+  function busPlace(b, routeId, dir) {
+    var g = dirGeom(routeId, dir), last = -1;
+    g.stopAt.forEach(function (a, i) { if (a <= b.along + 15) last = i; });
+    return { last: last, at: last >= 0 && b.along - g.stopAt[last] <= 30 ? last : -1 };
+  }
+  function busMark(color) {
+    return h('span', { class: 'bus-mark', 'aria-hidden': 'true', style: 'background:' + color + ';color:' + textOn(color) }, icon('directions_bus'));
+  }
+  function toggler(id, list) {
+    return function (e) {
+      var btn = e.currentTarget, open = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!open));
+      list.hidden = open;
+      S.open[id] = !open;
+    };
+  }
+
+  // Bus legs of the open trip, keyed by option and leg, so a new search or option starts afresh.
+  function legKey(idx) { return S.sel + ':' + idx; }
+  function legRange(leg) {
+    var k = leg.patternKey.split(':'), d = net.routes[k[0]].dirs[k[1]], g = dirGeom(k[0], k[1]);
+    var bi = d.stops.indexOf(leg.board), ai = bi;
+    while (ai < d.stops.length - 1 && d.stops[ai] !== leg.alight) ai++;
+    return { route: k[0], dir: k[1], d: d, g: g, board: bi, alight: ai, boardAt: g.stopAt[bi], alightAt: g.stopAt[ai] };
+  }
+
+  // The bus you're on for one leg: known from your location, or because you said so. "Not on this bus?" undoes it; losing sight
+  // of the bus never does.
+  function rideBus(leg, key) {
+    var s = S.me[key], id = S.ride[key], R = legRange(leg), b = id && busById(id), was = S.seen[key], now = Date.now();
+    function off() { S.done[key] = true; delete S.ride[key]; return null; }
+    if (s && s.on && s.along != null) return { bus_id: id || null, along: s.along, me: true };
+    if ((s && s.done) || S.done[key] || !id) return null;
+    if (b && b.dir && !b.wrongWay) {
+      // Past where you get off, at the end of the line, or already on its way back: you've got off.
+      if (b.dir.route.id !== R.route || b.dir.key !== R.dir || b.along > R.alightAt + 60 || (R.alight === R.d.stops.length - 1 && b.along > R.alightAt - 120)) return off();
+      if (b.off <= 150) S.seen[key] = was = { along: b.along, t: b.heard || now };
+    }
+    if (!was) S.seen[key] = was = { along: R.boardAt, t: now };
+    // Out of touch: it goes on from where it was last seen, and once it's well past its time you've got off.
+    if (!b && leg.arr != null && S.result && S.result.now > leg.arr + 10 && now - was.t > 10 * 60 * 1000) return off();
+    return { bus_id: id, along: was.along, seen: was.t, old: !b };
+  }
+  function rideLive(leg, b) {
+    var R = legRange(leg), left = R.g.stopAt.filter(function (a, i) { return i > R.board && i <= R.alight && a > b.along + 15; }).length;
+    var stop = stopName(leg.alight);
+    if (left <= 0 || R.alightAt - b.along < 60) return { cls: 'ok', text: t('ride.getOff', { stop: stop }) };
+    if (left === 1) return { cls: 'ok', text: t('ride.nextStop', { stop: stop }) };
+    return { cls: 'ok', text: t('ride.status', { stops: t('stops', { n: left }), stop: stop }) };
+  }
+
+  function footLine() {
+    // Short on purpose: how times are worked out is in About.
+    return h('div', { class: 'footnote' }, t('foot.short', { date: asAt() }), ' ',
+      h('a', { href: OFFICIAL_MAP, target: '_blank', rel: 'noopener' }, t('foot.officialMap')), ' · ',
+      h('a', { href: '#', onClick: function (e) { e.preventDefault(); openAbout(); } }, t('foot.about')));
+  }
+
+  /* ---------- results ---------- */
+
+  // The trip in one row: walks and tuks worth knowing about, and the buses in riding order.
+  function plates(o) {
+    var out = [];
+    o.legs.forEach(function (l) {
+      var x = l.type === 'bus' ? badge(l.routeId) : l.type === 'tuk' ? h('span', { class: 'by' }, icon('local_taxi'), fmtDist(l.m))
+        : l.mins >= 3 || o.direct ? h('span', { class: 'by' }, icon('directions_walk'), t('time.min', { n: l.mins })) : null;
+      if (!x) return;
+      if (out.length) out.push(icon('chevron_right', 'sep'));
+      out.push(x);
+    });
+    return h('span', { class: 'plates' }, out);
+  }
+  // One line of small print: the most urgent thing about this trip.
+  function smallPrint(o) {
+    var f = firstBus(o), tight = riskyLeg(o);
+    if (o.gone) return { warn: true, text: t('warn.over') };
+    if (!f) return null;
+    if (o.doubt) return { warn: true, text: doubtText(o) };
+    if (o.last && !(tight && tight.risk.last)) return { warn: true, text: t('warn.last') };
+    if (tight) return { warn: true, text: riskText(tight) };
+    if (o.moved) return { warn: true, text: movedText(o) };
+    var text = t('opt.first', { route: f.routeId, stop: stopName(f.board), when: soon(f.dep) });
+    if (o.later.length) text += t('opt.then', { times: o.later.slice(0, 2).map(function (x) { return clock(x.dep); }).join(', ') });
+    return { source: o.source, text: text };
+  }
+  function card(o) {
+    var note = smallPrint(o), why = whyText(o), split = o.tukFare ? t('opt.split', { bus: fmtFare(o.fare), tuk: fmtFare(o.tukFare) }) : '';
+    var times = clock(o.leave) + ' → ' + clock(o.arrive);
+    return h('button', {
+      class: 'opt' + (o.gone ? ' gone' : ''), type: 'button', 'aria-current': String(o.id === S.sel),
+      'aria-label': [why, t('opt.aria', { leave: clock(o.leave), arrive: clock(o.arrive), time: mins(o.mins) }), o.routes.length ? t('opt.buses', { n: o.routes.length }) + ': ' + o.routes.join(', ') : t('opt.walk'),
+        o.direct ? '' : price(o), note ? note.text : ''].filter(Boolean).join('. '),
+      onClick: function () { openTrip(o.id); },
+      onMouseenter: function () { if (!mobileMQ.matches && G.ok) refreshMap({ preview: o.id, keepView: true }); },
+      onFocus: function () { if (!mobileMQ.matches && G.ok) refreshMap({ preview: o.id, keepView: true }); }
+    },
+      h('span', { class: 'opt-main' },
+        why ? h('span', { class: 'opt-why', text: why }) : null,
+        h('span', { class: 'opt-r1' }, h('b', { text: times }), h('span', { text: mins(o.mins) })),
+        h('span', { class: 'opt-r2' }, plates(o), o.direct ? null : h('span', { class: 'opt-fare', text: price(o) })),
+        split ? h('span', { class: 'opt-r3', text: split }) : null,
+        note ? h('span', { class: 'opt-r3' + (note.warn ? ' warn' : '') }, note.warn ? icon('warning') : source(note.source), h('span', { text: note.text })) : null),
+      icon('chevron_right', 'go'));
+  }
+
+  function renderResults() {
+    var r = S.result, list = r.all.filter(function (o) { return !o.hidden; }), extra = list.filter(function (o) { return o.extra; }),
+      bus = list.filter(function (o) { return o.kind !== 'tuk' && !o.extra; }), tuk = list.filter(function (o) { return o.kind === 'tuk'; });
+    append(body, h('div', { class: 'list-head' },
+      h('h2', { class: 'lh-title', text: list.length ? t('results.ways', { n: bus.length + tuk.length }) : pointName(r.from) + ' → ' + pointName(r.to) }),
+      whenButton(r.when)));
+    append(body, whenNotes(r));
+    if (!bus.some(function (o) { return !o.direct; })) append(body, deadNote(r));
+    append(body, list.length ? liveNote() : null);
+    if (r.stroll) append(body, h('div', { class: 'live-note' }, icon('directions_walk'), t('note.stroll', { time: mins(r.stroll) })));
+    append(body, bus.map(card));
+    if (extra.length && S.open.extra) append(body, extra.map(card));
+    else if (extra.length) append(body, h('button', { class: 'more-ways', type: 'button', onClick: function () { track('more-ways'); S.open.extra = true; renderPanel(); } }, t('results.more'), icon('expand_more')));
+    if (tuk.length) append(body, [h('h3', { class: 'opt-sub', text: t('results.tuk') }), tuk.map(card)]);
+    body.onmouseleave = function () { if (!mobileMQ.matches && S.view === 'results') refreshMap({ keepView: true }); };
+    append(body, footLine());
+  }
+  function deadNote(r) {
+    var d = r.dead;
+    if (!d) return null;
+    var text = d.what === 'far' ? t('dead.far', { place: pointName(d.end === 'from' ? r.from : r.to), stop: stopName(d.stop), dist: fmtDist(d.m) }) : t(d.what === 'tuk' ? 'dead.tuk' : 'dead.none');
+    return h('div', { class: 'dead' }, icon('directions_bus'), h('div', null, h('p', { class: 'dead-head', text: text }),
+      d.what === 'tuk' ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { nextDay(r); } }, t('dead.next'), icon('chevron_right')) : null));
+  }
+
+  function openTrip(id) {
+    var o = S.result.all[id];
+    track('option-opened', { rank: id + 1, buses: o.direct ? 0 : o.transfers + 1, direct: !!o.direct });
+    S.sel = id; S.view = 'detail'; S.depLeg = null; o.opened = true;
+    renderPanel(); body.scrollTop = 0;
+    setSheet('steps'); refreshMap();
+    needTraffic();
+  }
+
+  // Google Maps directions from a to b (a free link, not an API call). Six decimals is about 10 cm.
+  function gmapsUrl(a, b, mode) {
+    function ll(p) { return +p.lat.toFixed(6) + ',' + +p.lng.toFixed(6); }
+    return 'https://www.google.com/maps/dir/?api=1&origin=' + ll(a) + '&destination=' + ll(b) + '&travelmode=' + mode;
+  }
+  function backBtn(label, onClick) {
+    return h('button', { class: 'icon-btn back-btn', type: 'button', 'aria-label': label, onClick: onClick }, icon('arrow_back'));
+  }
+
+  /* ---------- directions ----------
+   * What to do, step by step, each with its time. The top says when to go; a change that could be missed carries its
+   * warning; where the bus is now and the stops on the way open with a tap. */
+  function renderDetail() {
+    var o = S.result.all[S.sel];
+    live.highlight = o.direct ? null : followedBus(o);
+    highlightBus();
+    if (S.depLeg != null && o.legs[S.depLeg]) return renderDepartures(o, S.depLeg);
+    append(body, [headOf(o), liveNote(), meCard(o), steps(o), h('div', { class: 'spacer' }), footLine(), tripBar(o)]);
+  }
+
+  // When to go, when you'd arrive, what it costs, and one later (or sooner) choice.
+  function headOf(o) {
+    var back = backBtn(t('detail.back'), goBack), sum, main, side = '', started = o.riding != null || o.waiting != null || o.done;
+    if (o.done) main = t('go.arrived', { place: pointName(o.to) });
+    else if (o.riding != null) {
+      var on = o.legs.filter(function (l) { return l.on; })[0], left = Math.max(0, on.arr - Math.floor(S.result.now));
+      main = t('go.off', { stop: stopName(on.alight) }); side = left < 1 ? t('time.now') : t('time.in', { time: whole(mins(left)) });
+    } else if (o.waiting != null) {
+      var nx = o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting];
+      main = t('go.next', { route: nx.routeId, stop: stopName(nx.board) }); side = soon(nx.dep);
+    } else if (o.going) {
+      main = t('go.next', { route: firstBus(o).routeId, stop: stopName(firstBus(o).board) }); side = soon(o.dep);
+    } else {
+      var ahead = S.result.when, wait = ahead ? 99 : o.leave - Math.floor(S.result.now), stop = ownStop(o);
+      main = o.gone ? t('warn.over') : wait < 1 ? t(stop ? 'go.nowStop' : 'go.now') : t(stop ? 'go.stop' : 'go.leave', { time: clock(o.leave) });
+      side = ahead ? dayWord(ahead.day) : o.gone || wait < 1 ? '' : t('time.in', { time: whole(mins(wait)) });
+    }
+    sum = o.done ? [] : [t('go.arrive', { time: clock(o.arrive) }), started ? null : mins(o.mins), o.direct ? null : price(o)].filter(Boolean);
+    var next = !started && o.later[0], sooner = o.pick && !started, gone = o.moved && o.moved.why === 'gone' && busByReg(o.moved.bus && o.moved.bus.reg);
+    return h('div', { class: 'trip-head' }, back, h('div', { class: 'th-main' },
+      h('div', { class: 'th-r1' }, h('h2', { text: main }), side ? h('span', { class: 'th-in', text: side }) : null),
+      h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
+      o.doubt && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
+      o.last && !(o.doubt && o.doubt.last) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t('warn.last')) : null,
+      o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),
+        gone ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { onBus(o, gone); } }, t('go.onIt')) : null) : null,
+      o.safer && !started ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, o.safer.id); } }, h('span', { text: t(ownStop(o) ? 'go.saferStop' : 'go.safer', { leave: clock(o.safer.leave) }) }), icon('chevron_right')) : null,
+      sooner ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, null); } }, h('span', { text: t('go.back') }), icon('chevron_right')) : null,
+      next ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, next.id); } },
+        h('span', { text: t(ownStop(o) ? 'go.laterStop' : 'go.later', { leave: clock(next.leave), arrive: clock(next.arrive) }) }), icon('chevron_right')) : null,
+      o.offer ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { TR.switchTo(o); refreshView(); refreshMap(); } },
+        h('span', { text: t('go.offer', { stop: stopName(o.offer.legs[0].alight), routes: o.offer.routes.slice(1).join(', '), time: clock(o.offer.arrive) }) }), icon('chevron_right')) : null));
+  }
+  // "I'm on it": your word for it, so the trip follows that bus from here.
+  function onBus(o, b) {
+    var idx = o.legs.indexOf(o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting || 0]), key = legKey(idx);
+    track('on-this-bus', { route: o.legs[idx].routeId });
+    delete S.me[key]; delete S.notOn[key]; delete S.done[key]; delete S.seen[key];
+    S.ride[key] = b.bus_id;
+    refreshView(); refreshMap(); body.scrollTop = 0;
+  }
+  // Take another departure of the same trip (null: back to the one suggested).
+  function pick(o, id) {
+    o.pick = id ? { id: id } : null;
+    if (!id) o.first = null;
+    o.moved = null;                                                 // your choice now, not something that happened to your bus
+    if (S.result.ahead > 0) TR.retime(S.result, null, o.id);
+    refreshView(); refreshMap({ keepView: true }); body.scrollTop = 0;
+  }
+  function refreshView() { retime(); renderPanel(); }
+
+  function tripBar(o) {
+    return h('div', { class: 'trip-bar' }, saveButton(o),
+      me.on || o.direct || (S.result.when && !startable(o)) || !('geolocation' in navigator) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { startMe(false); renderPanel(); } },
+        h('span', null, h('b', { text: t('trip.start') }), h('small', { text: t('trip.startSub') }))));
+  }
+
+  // A trip for later can be started from an hour before you leave.
+  function startable(o) { return S.result.ahead <= 0 && o.leave - S.result.now <= 60; }
+
+  function steps(o) {
+    var ol = h('ol', { class: 'steps' }), n = o.legs.length;
+    function step(cls, color, time, main, subs, more) {
+      ol.appendChild(h('li', { class: 'st ' + cls, style: color ? '--c:' + color : null },
+        h('span', { class: 'st-time', text: time == null ? '' : clock(time) }), h('span', { class: 'st-rail', 'aria-hidden': 'true' }),
+        h('div', { class: 'st-main' }, h('div', { class: 'st-what' }, main), subs, more || null)));
+    }
+    function sub(text, cls) { return text ? h('div', { class: 'st-sub' + (cls ? ' ' + cls : ''), text: text }) : null; }
+    function mapsLink(leg) {
+      var mode = leg.type === 'tuk' ? 'driving' : 'walking';
+      return h('a', { class: 'st-map', href: gmapsUrl(leg.from, leg.to, mode), target: '_blank', rel: 'noopener', onClick: function () { track('maps-link', { mode: mode }); },
+        'aria-label': t(leg.type === 'tuk' ? 'detail.drivingLink' : 'detail.walkingLink') }, t('step.map'), icon('open_in_new'));
+    }
+    var past = o.riding != null || o.waiting != null || !!o.done, bus = -1;
+    o.legs.forEach(function (leg, idx) {
+      var next = o.legs[idx + 1], prev = o.legs[idx - 1], key = legKey(idx);
+      if (leg.type === 'bus') bus++;
+      if (leg.on || (o.waiting != null && leg.type === 'bus' && bus >= o.waiting)) past = false;
+      if (leg.type !== 'bus') {
+        // A walk between two buses is told at the stop where you get off, unless you start with it.
+        if (prev && prev.type === 'bus' && next) return;
+        var toPlace = !next, name = toPlace ? pointName(o.to) : stopName(leg.to.stopId);
+        if (prev && prev.type === 'bus') return;
+        step(leg.type + (past ? ' past' : ''), null, leg.dep, t(leg.type === 'tuk' ? 'step.tuk' : 'step.walk', { place: name }),
+          [sub([mins(leg.mins), legDist(leg), leg.type === 'tuk' ? t('fare.about', { fare: fmtFare(leg.rupees) }) : null].filter(Boolean).join(', ')), mapsLink(leg)]);
+        if (toPlace) step('end', null, leg.arr, pointName(o.to), viaNote(o.to));
+        return;
+      }
+      // Get on.
+      var id = 'st-' + key, open = S.open[id] != null ? S.open[id] : !!leg.on, stops = leg.stopIds.length - 1;
+      var more = h('div', { class: 'st-more', id: id, hidden: !open }, legMore(o, leg, idx));
+      var head = h('button', { class: 'st-btn', type: 'button', 'aria-expanded': String(open), 'aria-controls': id, onClick: toggler(id, more) },
+        h('span', { class: 'st-line' }, leg.on ? tx('step.riding', { route: badge(leg.routeId) }) : tx('step.on', { route: badge(leg.routeId), to: legTo(leg) })), icon('expand_more'));
+      step('on' + (past ? ' past' : leg.on ? ' now' : ''), leg.color, leg.dep, head, [
+        sub([t('stops', { n: stops }), mins(leg.arr - (leg.on ? Math.floor(S.result.now) : leg.dep)), leg.on ? null : fmtFare(leg.fare)].filter(Boolean).join(', ')),
+        past ? null : statusLine(leg, idx, key)
+      ], more);
+      // Get off, and what comes next: a wait, a walk, or you're there.
+      var change = next && next.type === 'walk' && o.legs[idx + 2] ? next : null, onward = change ? o.legs[idx + 2] : next && next.type === 'bus' ? next : null, end = next && next.type !== 'bus' && !change ? next : null;
+      var last = !next, subs = [];
+      if (change) subs.push(h('div', { class: 'st-sub' }, stopName(onward.board) === stopName(leg.alight) ? t('step.changeNear', { dist: legDist(change) }) : t('step.changeWalk', { time: mins(change.mins), stop: stopName(onward.board), dist: legDist(change) }), ' ', mapsLink(change)));
+      if (onward && !past) subs.push(tight(onward) ? tightBox(onward) : sub(t(change ? 'step.wait' : 'step.waitSame', { time: mins(onward.wait) })));
+      if (end) subs.push(h('div', { class: 'st-sub' }, t(end.type === 'tuk' ? 'step.endTuk' : 'step.endWalk', { time: mins(end.mins), place: pointName(o.to), dist: legDist(end), fare: t('fare.about', { fare: fmtFare(end.rupees) }) }), ' ', mapsLink(end)));
+      step((last && o.to.station ? 'end' : 'off') + (past ? ' past' : ''), leg.color, leg.arr, t('step.off', { stop: stopName(leg.alight) }), subs);
+      if (end) step('end', null, end.arr, pointName(o.to), viaNote(o.to));
+      else if (last && !o.to.station) step('end', null, leg.arr, pointName(o.to), viaNote(o.to));
+    });
+    if (o.direct) return ol;
+    return ol;
+    function tight(l) { return l.risk && (l.risk.tight || l.risk.unseen); }
+  }
+  function legDist(leg) { return (GR.walkNow(leg.from, leg.to, leg.type) ? '' : '~') + fmtDist(leg.m); }
+  function viaNote(p) {
+    if (!p.via) return null;
+    return h('div', { class: 'st-sub', text: t('detail.via', { stop: net.stops[p.via.stop] ? stopName(p.via.stop) : p.via.stop }) });
+  }
+  function tightBox(leg) {
+    var r = leg.risk;
+    if (!r.tight) return [h('div', { class: 'st-sub', text: t('step.wait', { time: mins(leg.wait) }) }), h('div', { class: 'tight' }, icon('warning'), h('span', { text: riskText(leg) }))];
+    return h('div', { class: 'tight' }, icon('warning'), h('div', null, h('b', { text: t('step.tight', { time: whole(mins(Math.max(1, leg.wait))) }) }), ' ',
+      r.last ? t('warn.lost') : r.arrive != null ? t('step.missed', { route: r.next.route, dep: clock(r.next.dep), time: clock(r.arrive) }) : ''));
+  }
+
+  // Where this bus is, in minutes and stops; or that it hasn't set off, and what its time goes by.
+  function statusLine(leg, idx, key) {
+    var ride = leg.on ? rideBus(leg, key) : null;
+    if (ride) return h('div', { class: 'st-sub live ok' }, liveDot(), rideLive(leg, ride).text);
+    if (leg.on) return null;
+    var R = legRange(leg), text;
+    if (leg.source === 'live') {
+      var b = busByReg(leg.bus.reg), n = b ? R.g.stopAt.filter(function (a, i) { return i <= R.board && a > b.along + 15; }).length : 0;
+      text = b && Math.abs(R.boardAt - b.along) <= 40 ? t('live.here') : n ? t('live.in', { when: soon(leg.dep), stops: t('stops', { n: n }) }) : t('live.near', { when: soon(leg.dep) });
+      return h('div', { class: 'st-sub live ok' + (idx < 2 && leg === firstBus(S.result.all[S.sel]) ? ' pulse' : '') }, liveDot(), h('span', { text: text }));
+    }
+    if (S.result.when && leg.due != null) text = t('word.' + leg.source) + (R.board === 0 ? '' : ': ' + t('live.setsOff', { stop: stopName(R.d.stops[0]), time: clock(leg.due) }));
+    else if (leg.how === 'waiting' && leg.due != null && leg.due < S.result.now - 2) text = t('live.overdue', { time: clock(leg.due), stop: stopName(R.d.stops[0]) });
+    else text = t('word.' + leg.source) + ': ' + (leg.how === 'waiting' || leg.how === 'coming' ? R.board === 0 ? t('live.leavesHere') : t('live.leaves', { stop: stopName(R.d.stops[0]) }) : t('live.unseen'));
+    return h('div', { class: 'st-sub src-line' }, icon('schedule'), h('span', { text: text }));
+  }
+
+  // Opened with a tap: where the bus is now, the stops you ride past, and the other buses.
+  function legMore(o, leg, idx) {
+    var key = legKey(idx), R = legRange(leg), ride = leg.on ? rideBus(leg, key) : null, out = [], b = busByReg(leg.source === 'live' && leg.bus.reg);
+    if (b && !leg.on && R.boardAt - b.along > 40) out.push(h('h4', { text: t('step.where') }), approach(leg, b, R));
+    out.push(h('h4', { text: t('step.stops') }));
+    var rows = [], from = leg.on ? ride && ride.along : null;
+    leg.stopIds.forEach(function (id, n) {
+      var i = R.board + n, a = R.g.stopAt[i], passed = from != null && a <= from + 15, here = passed && from - a <= 30;
+      rows.push(h('li', { class: (passed && !here ? 'passed' : here ? 'bus-here' : '') + (i === R.board || i === R.alight ? ' key' : '') }, passed && !here ? icon('check') : h('span', { class: 'o', 'aria-hidden': 'true' }), h('span', { text: here ? t('ride.busAt', { stop: stopName(id) }) : stopName(id) })));
+      if (from != null && passed && !here && i < R.alight && R.g.stopAt[i + 1] > from + 15) rows.push(h('li', { class: 'bus-here' }, busMark(leg.color), h('span', { text: t('ride.busHere') })));
+    });
+    out.push(h('ul', { class: 'progress' }, rows));
+    if (leg.on) out.push(h('button', { class: 'text-btn not-on', type: 'button', onClick: function () { notOn(key); } }, t('ride.notOn')));
+    out.push(h('button', { class: 'st-others', type: 'button', onClick: function () { track('bus-list-opened', { route: leg.routeId }); S.depLeg = idx; renderPanel(); body.scrollTop = 0; } },
+      t('step.others', { route: leg.routeId }), icon('chevron_right')));
+    return out;
+  }
+  function notOn(key) {
+    if (S.me[key]) { S.me[key].on = false; S.me[key].no = true; }
+    S.notOn[key] = S.ride[key]; delete S.ride[key]; delete S.seen[key];
+    S.result.all[S.sel].offer = null;
+    refreshView();
+  }
+  // The stops your bus still has to pass before yours.
+  function approach(leg, b, R) {
+    var p = busPlace(b, R.route, R.dir), rows = [];
+    for (var i = Math.max(0, p.last); i <= R.board; i++) {
+      var name = stopName(R.d.stops[i]);
+      if (i === p.at) rows.push(h('li', { class: 'bus-here' }, busMark(leg.color), h('span', { text: t('prog.busAt', { stop: name }) })));
+      else if (i > p.last) rows.push(h('li', { class: i === R.board ? 'yours' : null }, h('span', { class: 'o', 'aria-hidden': 'true' }), h('span', { text: name }), i === R.board ? h('span', { class: 'note', text: t('prog.youGetOn') }) : null));
+      if (i === p.last && p.at !== i) rows.push(h('li', { class: 'bus-here' }, busMark(leg.color), h('span', { text: t('prog.busHere') })));
+    }
+    return h('ul', { class: 'progress' }, rows);
+  }
+
+  // The bus drawn large on the map: the one you're on, else the first one you'll take.
+  function followedBus(o) {
+    var on = o.legs.filter(function (l) { return l.on; })[0], leg = on || firstBus(o), b = leg && busByReg(leg.bus && leg.bus.reg);
+    return b && (on || leg.source === 'live' || leg.how === 'waiting') ? b.bus_id : null;
+  }
+
+  /* ---------- the other buses of one line at your stop ----------
+   * From the same predicted timetable as the trip itself. For the first bus, tapping one takes it instead. */
+  function renderDepartures(o, idx) {
+    var leg = o.legs[idx], R = legRange(leg), key = legKey(idx), canPick = leg === firstBus(o) && o.riding == null && o.waiting == null;
+    append(body, h('div', { class: 'trip-head' }, backBtn(t('dep.back'), goBack), h('div', { class: 'th-main' },
+      h('div', { class: 'st-line' }, badge(leg.routeId), h('span', { text: t('towards', { to: legTo(leg) }) })), h('div', { class: 'th-r2' }, h('span', { text: t('dep.at', { stop: stopName(leg.board) }) })))));
+    var every = TR.calls(leg.patternKey, leg.i), list = S.open.day ? every : every.slice(0, 6);
+    if (!list.length) append(body, h('div', { class: 'dep-note', text: t('dep.none', { route: leg.routeId }) }));
+    append(body, h('ul', { class: 'dep-list' }, list.map(function (x) {
+      var yours = leg.bus && (x.id === leg.bus.id || (x.reg && x.reg === leg.bus.reg));
+      var b = x.source === 'live' ? busByReg(x.reg) : null, n = b ? R.g.stopAt.filter(function (a, i) { return i <= R.board && a > b.along + 15; }).length : 0;
+      var main = [h('span', { class: 'dep-main' }, h('span', { class: 'dep-when', text: clock(x.dep) + (!S.result.when && Math.floor(x.dep) - S.result.now <= 60 ? '  ' + soon(x.dep) : '') }),
+        h('span', { class: 'dep-sub' }, source(x.source), n ? t('dep.stopsBefore', { stops: t('stops', { n: n }) }) : null)),
+        yours ? h('span', { class: 'dep-right' }, icon('check'), t('dep.yours')) : canPick ? h('span', { class: 'dep-right take' }, t('dep.take')) : null];
+      return h('li', null, canPick && !yours ? h('button', { type: 'button', class: 'dep-row', onClick: function () { S.depLeg = null; pick(o, x.id); } }, main) : h('div', { class: 'dep-row' + (yours ? ' picked' : '') }, main));
+    })));
+    if (every.length > list.length) append(body, h('button', { class: 'more-ways', type: 'button', onClick: function () { S.open.day = true; renderPanel(); } }, t('dep.all', { n: every.length - list.length }), icon('expand_more')));
+    if (S.result.when) return;
+    // Buses already past your stop, not yet where you get off: if you're on one, pick it to follow your ride.
+    var past = (live.buses || []).filter(function (b) {
+      return b.dir && b.dir.route.id === R.route && b.dir.key === R.dir && !b.wrongWay && b.off <= 150 && b.along > R.boardAt + 30 && b.along < R.alightAt - 30;
+    }).sort(function (a, b) { return a.along - b.along; });
+    if (!past.length) return;
+    append(body, [h('div', { class: 'section-head' }, h('h2', { text: t('dep.passedTitle') })), h('ul', { class: 'dep-list' }, past.map(function (b) {
+      return h('li', null, h('div', { class: 'dep-row' },
+        h('span', { class: 'dep-main' }, h('span', { class: 'dep-when', text: t('dep.passedNext', { stop: stopName(nextStopOf(b)) }) }), h('span', { class: 'dep-sub', text: t('dep.passedWhen', { dist: fmtDist(b.along - R.boardAt), stop: stopName(leg.board) }) })),
+        h('button', { class: 'chip-btn', type: 'button', onClick: function () {
+          track('on-this-bus', { route: R.route });
+          delete S.me[key]; delete S.notOn[key]; delete S.done[key]; delete S.seen[key];
+          S.ride[key] = b.bus_id; S.depLeg = null;
+          refreshView(); refreshMap(); body.scrollTop = 0;
+        } }, t('dep.onThis'))));
+    }))]);
+  }
+
+  /* ---------- one stop: every line that calls there, by day ----------
+   * The next few times of each line; a tap shows the whole day, hour by hour, like the board at a stop. From the same predicted
+   * timetable as the trips. S.stop: { ids: [this side and the other side of the road], line: only this one, day: null for today }. */
+  function openStop(id, line) {
+    track('stop-page');
+    var st = stations[stationOf[id]];
+    if (S.view !== 'stop') S.stopFrom = S.view;
+    S.stop = { id: id, ids: st ? st.codes.map(function (c) { return c.id; }) : [id], line: line || null, day: null, open: {} };
+    if (line) S.stop.open[line + '@' + id] = true;
+    S.view = 'stop';
+    if (G.ok) { G.iw.close(); G.map.panTo(net.stops[id]); }
+    renderPanel(); setSheet('steps'); body.scrollTop = 0;
+    loadDay();
+  }
+  function closeStop() {
+    S.view = S.stopFrom === 'route' && S.route ? 'route' : S.result && (S.stopFrom === 'results' || S.stopFrom === 'detail') ? S.stopFrom : 'home';
+    S.stop = null;
+    renderPanel(); setSheet('peek'); refreshMap();
+  }
+  // That day's departure times, and today's traffic-free live buses, as they come in.
+  function loadDay() {
+    var s = S.stop, n = s.day == null ? 0 : TR.daysTo({ day: s.day });
+    Promise.all(window.METRO_DATA.routes.map(function (r) { return TT.load(r, Math.max(0, n)); })).then(function () { if (S.view === 'stop' && S.stop === s) updatePanel(); });
+  }
+  function stopLines(s) {
+    var seen = {}, out = [];
+    s.ids.forEach(function (id) {
+      TR.net.at[id].forEach(function (x) {
+        var L = TR.net.lines[x.key], k = x.key + '@' + id;
+        if (seen[k] || x.i >= L.stops.length - 1 || (s.line && k !== s.line + '@' + s.id)) return;   // nobody gets on at the last stop
+        seen[k] = true;
+        out.push({ id: k, key: x.key, i: x.i, route: L.route, dir: L.dir, pole: id });
+      });
+    });
+    return out.sort(function (a, b) { return a.route < b.route ? -1 : a.route > b.route ? 1 : a.dir < b.dir ? -1 : 1; });
+  }
+  function renderStop() {
+    var s = S.stop, today = midnight(), day = s.day == null ? today : s.day, now = minuteNow(), isToday = day === today, any = false, loose = false;
+    append(body, [h('div', { class: 'detail-head' }, backBtn(t('common.back'), closeStop),
+      h('div', { class: 'dh-text' }, h('div', { class: 'tl-line' }, s.line ? badge(s.line.split(':')[0]) : null, h('span', { class: 'tl-name', text: stopName(s.id) })),
+        h('div', { class: 'dh-sub', text: s.line ? t('towards', { to: dirTo(s.line.split(':')[0], s.line.split(':')[1]) }) : t('stop.times') }))),
+      h('div', { class: 'stop-acts' }, popupActions({ lat: net.stops[s.id].lat, lng: net.stops[s.id].lng, name: stopName(s.id), stopId: s.id, station: stationOf[s.id] && stations[stationOf[s.id]] ? stations[stationOf[s.id]].key : null })),
+      h('div', { class: 'day-row', role: 'group', 'aria-label': t('when.day') }, [0, 1, 2, 3, 4, 5, 6].map(function (n) {
+        var d = today + n * DAY_MS;
+        return h('button', { type: 'button', class: 'day-chip', 'aria-pressed': String(d === day), onClick: function () { s.day = n ? d : null; renderPanel(); loadDay(); } }, dayWord(d));
+      }))]);
+    function nextTimes(list) {
+      return h('div', { class: 'sl-next' }, list.slice(0, 3).map(function (c) {
+        var d = Math.floor(c.dep) - now;
+        return h('span', { class: 'sl-time' + (c.source === 'live' ? ' ok' : '') }, h('b', { text: clockNow(c.dep) }), isToday && d <= 60 ? h('small', null, c.source === 'live' ? liveDot() : null, d <= 0 ? t('time.now') : t('time.in', { time: whole(mins(d)) })) : null);
+      }));
+    }
+    var lines = stopLines(s);
+    lines.forEach(function (x) {
+      var list = TR.calls(x.key, x.i, day).filter(function (c) { return !isToday || c.dep >= now; }), key = x.id, open = !!s.open[key];
+      if (list.length) any = true;
+      if (s.line && list.length > 3) { append(body, [h('div', { class: 'stop-line' }, nextTimes(list)), hours(list)]); return; }      // its name is at the top already
+      if (TT.loose(x.route, Math.max(0, TR.daysTo({ day: day })))) loose = true;
+      var head = h('div', { class: 'sl-top' }, badge(x.route), h('span', { class: 'sl-to', text: t('towards', { to: dirTo(x.route, x.dir) }) }), list.length > 3 ? icon(open ? 'expand_less' : 'expand_more', 'go') : null);
+      var times = list.length ? nextTimes(list) : h('div', { class: 'st-sub', text: t(isToday ? 'stop.noneLeft' : 'stop.none') });
+      var row = list.length > 3 ? h('button', { type: 'button', class: 'stop-line', 'aria-expanded': String(open), onClick: function () { s.open[key] = !open; updatePanel(); } }, head, times) : h('div', { class: 'stop-line' }, head, times);
+      append(body, row);
+      if (open && list.length > 3) append(body, hours(list));
+    });
+    if (!lines.length) append(body, h('div', { class: 'dep-note', text: t('stop.last') }));
+    if (loose) append(body, h('div', { class: 'live-note' }, icon('info'), t('note.loose')));
+    if (any) append(body, h('div', { class: 'dep-note', text: t(isToday ? 'stop.noteToday' : 'stop.noteDay') }));
+  }
+  // A whole day, a row for each hour: "6 am  6:05  6:20  6:45".
+  function hours(list) {
+    var rows = {}, order = [];
+    list.forEach(function (c) { var hh = Math.floor(c.dep / 60); if (!rows[hh]) { rows[hh] = []; order.push(hh); } rows[hh].push(c); });
+    return h('div', { class: 'hours' }, order.map(function (hh) {
+      return h('div', { class: 'hour' }, h('span', { class: 'hh', text: t(hh % 24 < 12 ? 'time.am' : 'time.pm', { time: (hh % 12) || 12 }) }), h('span', { class: 'mm' }, rows[hh].map(function (c) { return h('span', { class: c.source === 'live' ? 'ok' : null, text: clock(c.dep) }); })));
+    }));
+  }
+
+  /* ---------- one route ---------- */
+
+  function renderRoute() {
+    var r = net.routes[S.route];
+    var dir = r.dirs[S.routeDir] ? S.routeDir : 'fwd', other = dir === 'fwd' ? 'rev' : 'fwd';
+    var d = r.dirs[dir], ids = d.stops;
+    var m = d.m.reduce(function (a, b) { return a + b; }, 0);
+    var sub = t('route.facts', { to: dirTo(r.id, dir), stops: t('stops', { n: ids.length }), dist: fmtDist(m) });
+    append(body, [
+      h('div', { class: 'detail-head' },
+        backBtn(t('common.back'), closeRoute),
+        h('div', { class: 'dh-text' },
+          h('div', { class: 'tl-line' }, badge(r.id, { lg: true, bus: true }), h('span', { class: 'tl-name', text: routeName(r.id) })),
+          h('div', { class: 'dh-sub', text: sub }),
+          live.byRoute[r.id] ? h('div', { class: 'live ok' }, liveDot(), t('route.liveNow', { n: live.byRoute[r.id] })) : null)),
+      r.dirs[other] ? h('div', { class: 'dir-toggle' }, h('button', {
+        class: 'chip-btn', type: 'button',
+        onClick: function () { S.routeDir = other; renderPanel(); refreshMap(); }
+      }, icon('swap_vert'), t('route.flip'))) : null,
+      routeBuses(r),
+      h('div', { class: 'section-head' }, h('h2', { text: t('route.stopsTitle', { to: dirTo(r.id, dir) }) })),
+      h('p', { class: 'tap-hint', text: t('route.tapStop') }),
+      h('ol', { class: 'stop-list', style: '--c:' + r.color }, ids.map(function (id) {
+        // Other routes stopping within 80 m (either side of the road): where you can change.
+        var others = uniqueRoutes(servedNear(net.stops[id], 80)).filter(function (x) { return x !== r.id; });
+        return h('li', null, h('div', { class: 'sl-rail' }),
+          h('div', null, h('button', {
+            type: 'button', onClick: function () {
+              openStop(id, r.id + ':' + dir);
+            }
+          }, h('span', { class: 'sl-name', text: stopName(id) }), icon('chevron_right', 'go'), others.length ? h('div', { class: 'xfer' }, others.map(function (o) { return badge(o, { sm: true }); })) : null)));
+      })),
+      asAtLine(t('route.changeHint'))
+    ]);
+  }
+
+  // Every tracked bus on the route, either direction, with what it's doing. Tap one to see it on the map.
+  var STATE_ORDER = ['moving', 'start', 'stopped', 'end', 'depot', 'off'];
+  function routeBuses(r) {
+    var list = (live.buses || []).filter(function (b) { return routeByLmt[b.route_id].id === r.id; });
+    if (!list.length) return null;
+    list.sort(function (a, b) {
+      return STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || String(a.dir && a.dir.key).localeCompare(String(b.dir && b.dir.key));
+    });
+    return [
+      h('div', { class: 'section-head' }, h('h2', { text: t('route.busesNow') })),
+      h('ul', { class: 'dep-list bus-list' }, list.map(function (b) {
+        var sub = [b.dir ? t('route.otherDir', { to: dirTo(r.id, b.dir.key) }) : null, b.registration_number,
+          b.total_capacity ? t('bus.capacity', { a: b.current_capacity, b: b.total_capacity }) : null].filter(Boolean).join(', ');
+        return h('li', null, h('button', { type: 'button', class: 'dep-row bus-row' + (IDLE[b.state] ? ' idle' : ''), onClick: function () { showBusOnMap(b); } },
+          busMark(r.color),
+          h('div', { class: 'dep-main' }, h('div', { class: 'dep-when', text: (b.bus_id === free.on ? t('route.youOn') + ': ' : '') + busStateText(b) }), h('div', { class: 'dep-sub', text: sub }))));
+      }))
+    ];
+  }
+  function showBusOnMap(b) {
+    if (!G.ok) return;
+    G.map.panTo({ lat: b.lat, lng: b.lng });
+    if (G.map.getZoom() < 15) G.map.setZoom(15);
+    if (mobileMQ.matches) setSheet('min');
+  }
+
+  function openRoute(id, dir) {
+    track('route-page', { route: id });
+    S.prevView = S.view === 'route' ? S.prevView : S.view;
+    S.view = 'route'; S.route = id; S.routeDir = dir || 'fwd';
+    renderPanel(); setSheet('peek'); refreshMap();
+    body.scrollTop = 0;
+  }
+  function closeRoute() {
+    S.view = S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : S.prevView === 'saved' ? 'saved' : 'home';
+    S.route = null;
+    renderPanel(); refreshMap();
+    if (S.view === 'home' && G.ok && !S.from && !S.to) fitToNetwork();
+  }
+
+  /* =====================================================================
+   * Live bus positions: Lanka Metro's newer feed, read in livefeed.js.
+   * Polled every 20 s while the page is visible. Positions only: no arrival times.
+   * =================================================================== */
+
+  var live = { markers: {}, count: null, byRoute: {}, buses: null, hist: {}, still: {} };
+  var routeByLmt = {}, dirByLmt = {};
+  window.METRO_DATA.routes.forEach(function (r) {
+    routeByLmt[r.lmtId] = r;
+    Object.keys(r.dirs).forEach(function (k) { dirByLmt[r.dirs[k].id] = { route: r, key: k, to: r.dirs[k].to }; });
+  });
+
+  function liveStatusText() {
+    if (live.off) return t(live.off === 'stale' ? 'live.status.stale' : 'live.status.off');
+    if (live.count == null) return t('live.status.unknown');
+    if (!live.count) return t('live.status.none');
+    return t('live.status.count', { n: live.count });
+  }
+
+  function pollLive() {
+    if (!live.reading) live.reading = readLive().finally(function () { live.reading = null; });
+    return live.reading;
+  }
+  async function readLive() {
+    if (document.visibilityState !== 'visible') return;
+    // Never ask Lanka Metro's feed more than once every 8 s (searches also trigger a refresh).
+    if (live.lastPoll && Date.now() - live.lastPoll < 8000) { updateLiveLines(); return; }
+    live.lastPoll = Date.now();
+    try {
+      var j = await window.LiveFeed.read(), recv = Date.now();
+      // Ages are measured on the feed's own clock, so a phone whose clock is off doesn't skew them.
+      var now = j && isFinite(j.timestamp) ? j.timestamp : recv;
+      // The feed can answer yet say its positions aren't updating ("stale"). That isn't "no buses
+      // running", so treat it as unavailable: no bus counts, old markers cleared.
+      if (j && j.stale) throw Object.assign(new Error('live feed stale'), { stale: true });
+      var buses = j && j.status !== 'off_service' && Array.isArray(j.buses) ? j.buses : [];
+      buses = buses.filter(function (b) { return routeByLmt[b.route_id] && now - b.timestamp < 5 * 60 * 1000; });
+      live.count = buses.length;
+      live.byRoute = {};
+      buses.forEach(function (b) {
+        var id = routeByLmt[b.route_id].id;
+        live.byRoute[id] = (live.byRoute[id] || 0) + 1;
+        b.heard = recv - Math.max(0, now - b.timestamp);
+        placeOnRoute(b, now);
+        trackStill(b, now);
+        b.state = busState(b);
+      });
+      Object.keys(live.still).forEach(function (id) { if (now - live.still[id].seen > 10 * 60 * 1000) delete live.still[id]; });
+      live.buses = buses;
+      live.off = null;
+      live.lastGood = recv;
+      drawLive(buses);
+    } catch (e) {
+      console.warn(e);
+      live.count = null;
+      live.buses = null;
+      live.off = e.stale ? 'stale' : 'error';
+      // One missed read keeps the buses where they were; after a minute they'd mislead, so clear them.
+      if (e.stale || Date.now() - (live.lastGood || 0) > 60000) drawLive([]);
+    }
+    document.querySelectorAll('.live-status').forEach(function (el) { el.textContent = liveStatusText(); });
+    updateLiveLines();
+    needTraffic();
+  }
+
+  function drawLive(buses) {
+    if (!G.ok) return;
+    var seen = {};
+    buses.forEach(function (b) {
+      var r = routeByLmt[b.route_id], d = dirByLmt[b.direction_id];
+      var title = r.id + (d ? ' ' + t('towards', { to: dirTo(r.id, d.key) }) : '') + ', ' + b.registration_number +
+        ', ' + busStateText(b) + (b.total_capacity ? ', ' + t('bus.capacity', { a: b.current_capacity, b: b.total_capacity }) : '');
+      seen[b.bus_id] = true;
+      var m = live.markers[b.bus_id];
+      if (m) {
+        m.pos = new google.maps.LatLng(b.lat, b.lng);
+        m.div.title = title;
+        if (m.div.firstChild) m.div.firstChild.classList.toggle('idle', !!IDLE[b.state]);
+        m.draw();
+      } else {
+        live.markers[b.bus_id] = new HtmlMarker({
+          lat: b.lat, lng: b.lng, zIndex: 70, title: title,
+          content: h('div', { class: 'live-bus' + (IDLE[b.state] ? ' idle' : ''), style: 'background:' + r.color + ';color:' + textOn(r.color) }, icon('directions_bus'), h('span', { class: 'n', text: r.id })),
+          onClick: function () { openRoute(r.id, d ? d.key : 'fwd'); }
+        });
+      }
+    });
+    Object.keys(live.markers).forEach(function (id) {
+      if (!seen[id]) { live.markers[id].setMap(null); delete live.markers[id]; }
+    });
+    showBusesFor();
+    highlightBus();
+  }
+
+  // With a trip on the map, only its own buses are drawn, with their numbers: those heading to a stop where you get on, and
+  // the one you're on. The other eighty would only hide them.
+  function showBusesFor() {
+    var j = G.shown, keep = null;
+    if (j && !j.direct && live.buses) {
+      keep = {};
+      j.legs.forEach(function (leg) {
+        if (leg.type === 'bus') nextBuses(leg).slice(0, 4).forEach(function (x) { keep[x.bus.bus_id] = true; });
+      });
+      Object.keys(S.ride).forEach(function (k) { keep[S.ride[k]] = true; });   // and the bus you're on
+    }
+    $('#map').classList.toggle('trip', !!keep);
+    Object.keys(live.markers).forEach(function (id) { live.markers[id].show(!keep || !!keep[id]); });
+  }
+
+  // Ring the bus the open directions are planned around, so you can watch it come.
+  function highlightBus() {
+    Object.keys(live.markers).forEach(function (id) {
+      var el = live.markers[id].div.firstChild;
+      if (el) el.classList.toggle('planned', S.view === 'detail' && id === live.highlight);
+    });
+  }
+
+  /* ---------- where each tracked bus is on its route ----------
+   * Distances along the route are measured, not estimated. */
+  var geomCache = {};
+
+  function dirGeom(routeId, dir) {
+    var k = routeId + ':' + dir;
+    if (geomCache[k]) return geomCache[k];
+    var d = net.routes[routeId].dirs[dir], pts = [], cum = [], stopAt = [0];
+    d.poly.forEach(function (p) {
+      var seg = MP.decodePolyline(p);
+      if (pts.length) seg.shift();
+      seg.forEach(function (q) {
+        cum.push(pts.length ? cum[cum.length - 1] + MP.haversine(pts[pts.length - 1], q) : 0);
+        pts.push(q);
+      });
+      stopAt.push(cum[cum.length - 1]);
+    });
+    return (geomCache[k] = { pts: pts, cum: cum, stopAt: stopAt });
+  }
+
+  // Every place along the path that p could be: metres along it, and how far p is from it.
+  // Usually one; two where the path goes out and back on the same road (CM03 to Apeksha
+  // Hospital, CM08 at Piliyandala), since a position alone can't tell "going" from "coming back".
+  function alongCands(g, p) {
+    var kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 110540, hits = [], best = Infinity;
+    for (var i = 0; i < g.pts.length - 1; i++) {
+      var a = g.pts[i], b = g.pts[i + 1];
+      var ax = (a.lng - p.lng) * kx, ay = (a.lat - p.lat) * ky, bx = (b.lng - p.lng) * kx, by = (b.lat - p.lat) * ky;
+      var dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      var t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+      var off = Math.hypot(ax + t * dx, ay + t * dy);
+      hits.push({ off: off, along: g.cum[i] + t * (g.cum[i + 1] - g.cum[i]) });
+      if (off < best) best = off;
+    }
+    var out = [];
+    hits.forEach(function (x) {
+      if (x.off > best + 25) return;
+      var last = out[out.length - 1];
+      if (last && x.along - last.along < 200) { if (x.off < last.off) out[out.length - 1] = x; }
+      else out.push(x);
+    });
+    return out;
+  }
+
+  // Which of those places the bus is at: the one that needs the least movement forward from
+  // where it was last seen (at most 60 km/h). Unsettled (seen once, or parked on such a stretch):
+  // the place nearer the end of the route, so a "leave by" time errs early, not late.
+  // back = how far it went backwards since last seen, on the kindest reading of both positions.
+  function pickAlong(g, cands, prev, ts) {
+    var pick = cands.length === 1 ? cands[0] : null;
+    var prevCands = !prev ? [] : prev.unsure ? alongCands(g, prev) : [prev];
+    if (!pick && prev) {
+      var reach = Math.max(0, ts - prev.t) / 60000 * 1000 + 100, pairs = [];
+      alongCands(g, prev).forEach(function (p) {
+        cands.forEach(function (c) { var adv = c.along - p.along; if (adv >= -30 && adv <= reach) pairs.push({ p: p, c: c, adv: Math.abs(adv) }); });
+      });
+      pairs.sort(function (a, b) { return a.adv - b.adv; });
+      var close = pairs.filter(function (x) { return x.adv <= pairs[0].adv + 30; });
+      var same = prev.unsure ? [] : close.filter(function (x) { return Math.abs(x.p.along - prev.along) < 30; });
+      if (same.length) close = same;
+      if (close.length && close.every(function (x) { return Math.abs(x.c.along - close[0].c.along) < 30; })) pick = close[0].c;
+    }
+    var far = cands[cands.length - 1];
+    var r = pick ? { off: pick.off, along: pick.along } : { off: far.off, along: far.along, unsure: true };
+    var nowCands = r.unsure ? cands : [r];
+    r.back = -Infinity;
+    prevCands.forEach(function (p) { nowCands.forEach(function (c) { r.back = r.back === -Infinity ? p.along - c.along : Math.min(r.back, p.along - c.along); }); });
+    return r;
+  }
+
+  // Waiting to set off: buses stand up to 276 m from their first stop, inside the terminals (measured on
+  // 29 Dec 2026 at every terminal in use), so one that near its first stop hasn't gone yet.
+  var START_M = 350;
+  function placeOnRoute(b, now) {
+    var d = dirByLmt[b.direction_id];
+    if (!d) return;
+    b.atStart = MP.haversine(b, net.stops[d.route.dirs[d.key].stops[0]]) <= START_M;
+    var g = dirGeom(d.route.id, d.key);
+    var h = (live.hist[b.bus_id] || []).filter(function (x) { return x.dir === b.direction_id && now - x.t < 6 * 60 * 1000; });
+    var prev = h[h.length - 1];
+    if (prev && prev.t === b.timestamp) {   // the same reading as last time
+      b.dir = d; b.along = prev.along; b.off = prev.off; b.wrongWay = prev.wrongWay;
+      return;
+    }
+    var pr = pickAlong(g, alongCands(g, b), prev, b.timestamp);
+    b.dir = d; b.along = pr.along; b.off = pr.off;
+    // Lanka Metro sometimes gives a bus its next trip's direction before it reaches the end of
+    // the line (this morning a CM04 drove 6 km the wrong way for its label). A bus seen going
+    // backwards is left out of all times until it moves forward again.
+    b.wrongWay = !!prev && (pr.back > 150 || (prev.wrongWay && pr.back > -30));
+    h = h.filter(function (x) { return x.along <= b.along + 50; });
+    h.push({ t: b.timestamp, along: b.along, off: b.off, lat: b.lat, lng: b.lng, dir: b.direction_id, unsure: !!pr.unsure, wrongWay: b.wrongWay });
+    live.hist[b.bus_id] = h;
+  }
+
+  /* ---------- what each bus is doing ----------
+   * The feed has no status, so it's worked out from the positions: away from its route (at the
+   * depot once it has stayed put 5 minutes), at the first or last stop, stopped (hasn't moved 75 m
+   * in 5 minutes) or on the way. How long a bus has stayed put is kept across a change of direction,
+   * so a bus that turns round at the end of the line keeps its waiting time. */
+  var STILL_M = 75, STOPPED_MS = 5 * 60 * 1000;
+  var IDLE = { depot: true, end: true, stopped: true };
+  function trackStill(b, now) {
+    var s = live.still[b.bus_id];
+    if (!s || MP.haversine(s, b) > STILL_M) s = live.still[b.bus_id] = { lat: b.lat, lng: b.lng, t: b.timestamp, known: !!s };
+    s.seen = now;
+    b.stillFor = Math.max(0, now - s.t);
+    b.stillKnown = s.known;   // false: it was already there when the app first saw it
+  }
+  function busState(b) {
+    var still = b.stillFor >= STOPPED_MS;
+    if (!b.dir || (b.off > 150 && !b.atStart)) return still ? 'depot' : 'off';
+    var g = dirGeom(b.dir.route.id, b.dir.key);
+    if (b.atStart) return 'start';
+    if (g.stopAt[g.stopAt.length - 1] - b.along < 60) return 'end';
+    return still ? 'stopped' : 'moving';
+  }
+  // "for 8 min", or "for 8+ min" if it was already there when the app first saw it; '' under a minute.
+  function stillFor(b) {
+    var n = Math.floor(b.stillFor / 60000);
+    return n < 1 ? '' : t(b.stillKnown ? 'bus.for' : 'bus.forPlus', { n: n });
+  }
+  // A sentence with an empty {time} left in: drop the doubled space or dangling comma.
+  function tidy(text) { return text.replace(/\s+/g, ' ').replace(/\s+,/g, ',').replace(/[\s,]+$/, '').trim(); }
+  function nextStopOf(b) {
+    var g = dirGeom(b.dir.route.id, b.dir.key), st = net.routes[b.dir.route.id].dirs[b.dir.key].stops;
+    for (var i = 0; i < st.length; i++) if (g.stopAt[i] > b.along + 15) return st[i];
+    return st[st.length - 1];
+  }
+  function busStateText(b) {
+    var d = b.dir, vars = { time: stillFor(b) };
+    if (b.state === 'start') vars.stop = stopName(net.routes[d.route.id].dirs[d.key].stops[0]);
+    if (b.state === 'end') vars.stop = lastStop(d.route.id, d.key);
+    if (b.state === 'moving' || b.state === 'stopped') vars.stop = stopName(nextStopOf(b));
+    return tidy(t('bus.state.' + b.state, vars));
+  }
+
+  // Tracked buses that will reach stop number stopIdx of a route direction, nearest first.
+  // A bus parked at the start of the route has no time: its departure isn't published.
+  function busesTo(routeId, dir, stopIdx) {
+    var g = dirGeom(routeId, dir), target = g.stopAt[stopIdx], out = [];
+    (live.buses || []).forEach(function (b) {
+      if (!b.dir || b.dir.route.id !== routeId || b.dir.key !== dir || b.off > 150 || b.wrongWay) return;
+      var gap = target - b.along;
+      if (gap < -30) return;                                    // already past this stop
+      var waiting = b.atStart && stopIdx > 0;
+      out.push({
+        bus: b, gap: Math.max(0, gap), waiting: waiting, stopped: !waiting && b.state === 'stopped',
+        stops: g.stopAt.filter(function (a, n) { return n <= stopIdx && a > b.along + 15; }).length
+      });
+    });
+    return out.sort(function (a, b) { return a.gap - b.gap; });
+  }
+
+  // After every feed read (20 s) and location fix: the same screen with the times and places of now. Never while a finger is down.
+  var touching = false, held = false;
+  function updateLiveLines() {
+    if (S.view === 'home') document.querySelectorAll('[data-live-route]').forEach(fillLiveCount);
+    if (S.view !== 'results' && S.view !== 'detail' && S.view !== 'route' && S.view !== 'stop') return;
+    if (touching) { held = true; return; }
+    retime();
+    updatePanel();
+  }
+  body.addEventListener('pointerdown', function () { touching = true; });
+  ['pointerup', 'pointercancel'].forEach(function (e) {
+    window.addEventListener(e, function () { touching = false; if (held) { held = false; setTimeout(updateLiveLines, 300); } });
+  });
+
+  setInterval(pollLive, 20000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') pollLive(); });
+
+  /* =====================================================================
+   * Your location: the browser's own (the phone's GPS), which is free and never leaves the phone.
+   * Not Google's paid Geolocation API. Watched only while the page is open and showing; the blue
+   * dot is drawn on the map the app already loads. In the directions it says how far you are from
+   * your stop, tells when you're on the bus (even one that isn't tracked), counts the stops left
+   * and buzzes before yours (where the phone allows it: Android, not iPhone).
+   * =================================================================== */
+  var me = { on: false, watch: null, fix: null, ref: null, speed: 0, dot: null, ring: null, centre: false, drawn: 0 };
+  var ME_KEY = 'metroRoutes.locate';
+  var BUS_SPEED = 4;     // m/s: faster than anyone walks (about 14 km/h), so you're on a vehicle
+  var STOP_SPEED = 2;    // m/s: walking pace or still
+
+  function startMe(centre, how) {
+    if (!('geolocation' in navigator)) { toast(t('toast.noLocation')); return; }
+    if (!me.on) track('location-on', { how: how || (centre ? 'button' : 'trip') });
+    me.on = true;
+    if (centre) me.centre = true;
+    try { localStorage.setItem(ME_KEY, '1'); } catch (e) {}
+    if (me.watch == null) {
+      me.watch = navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+    }
+    if (centre && me.fix) centreOnMe();
+    syncLocateBtn();
+  }
+  function pauseMe() {
+    if (me.watch != null) { navigator.geolocation.clearWatch(me.watch); me.watch = null; }
+  }
+  function onFixError(err) {
+    if (err.code !== 1) return;                       // 1: not allowed; timeouts just wait for the next fix
+    me.on = false; me.fix = null; pauseMe();
+    try { localStorage.removeItem(ME_KEY); } catch (e) {}
+    toast(t('toast.noLocation'));
+    drawMe(); syncLocateBtn(); updateLiveLines();
+  }
+  function onFix(pos) {
+    var c = pos.coords, f = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, t: pos.timestamp || Date.now() };
+    // Speed: the phone's own when it has one, else from fixes at least 5 s apart (GPS jitters).
+    if (c.speed != null && !isNaN(c.speed) && c.speed > 0) me.speed = c.speed;
+    else if (me.ref && f.t - me.ref.t >= 5000) me.speed = MP.haversine(me.ref, f) / ((f.t - me.ref.t) / 1000);
+    if (!me.ref || f.t - me.ref.t >= 5000) me.ref = f;
+    me.fix = f;
+    drawMe();
+    if (me.centre) centreOnMe();
+    trackTrip();
+    trackFree();
+    // Redraw the open trip at most every 4 s (GPS can update every second).
+    if (Date.now() - me.drawn > 4000) { me.drawn = Date.now(); updateLiveLines(); }
+  }
+  function centreOnMe() {
+    if (!G.ok || !me.fix) return;
+    me.centre = false;
+    G.map.panTo(me.fix);
+    if (G.map.getZoom() < 16) G.map.setZoom(16);
+    if (mobileMQ.matches && sheetState === 'full') setSheet('peek');
+  }
+  function drawMe() {
+    if (!G.ok) return;
+    if (!me.on || !me.fix) {
+      if (me.dot) { me.dot.setMap(null); me.dot = null; }
+      if (me.ring) { me.ring.setMap(null); me.ring = null; }
+      return;
+    }
+    if (!me.dot) {
+      me.dot = new HtmlMarker({ lat: me.fix.lat, lng: me.fix.lng, zIndex: 90, title: t('search.yourLocation'), content: h('div', { class: 'me-dot' }) });
+      me.ring = new google.maps.Circle({ map: G.map, clickable: false, strokeColor: '#1a73e8', strokeOpacity: .35, strokeWeight: 1, fillColor: '#1a73e8', fillOpacity: .1, zIndex: 5 });
+    }
+    me.dot.pos = new google.maps.LatLng(me.fix.lat, me.fix.lng);
+    me.dot.draw();
+    me.ring.setCenter(me.fix);
+    me.ring.setRadius(Math.min(me.fix.acc || 0, 500));
+  }
+  function syncLocateBtn() {
+    var b = $('#locate-btn');
+    if (!b) return;
+    b.hidden = !G.ok;
+    b.classList.toggle('on', me.on);
+    b.setAttribute('aria-pressed', String(me.on));
+  }
+
+  // Where you are along a bus leg's road, if you're on it: within 40 m (or your GPS accuracy, up
+  // to 80 m) of the road between just before the stop where you get on and just after the one
+  // where you get off.
+  function meAlong(leg) {
+    if (!me.fix || me.fix.acc > 100) return null;
+    var R = legRange(leg), best = null;
+    alongCands(R.g, me.fix).forEach(function (c) {
+      if (c.along >= R.boardAt - 150 && c.along <= R.alightAt + 150 && (!best || c.off < best.off)) best = c;
+    });
+    return best && best.off <= Math.min(80, Math.max(40, me.fix.acc)) ? best.along : null;
+  }
+
+  // On every fix: for each bus of the open trip, are you on it yet, and have you got off?
+  // On it: past the stop where you get on, on its road, moving at bus speed, twice running.
+  // Off: at your stop at walking pace, or off its road twice running (with a good fix).
+  function trackTrip() {
+    if (S.view !== 'detail' || !S.result || S.sel < 0) return;
+    var j = S.result.all[S.sel];
+    j.legs.forEach(function (leg, idx) {
+      if (leg.type !== 'bus') return;
+      var key = legKey(idx), s = S.me[key] || (S.me[key] = { on: false, done: false, no: false, hits: 0, miss: 0, along: null, buzzed: false });
+      if (s.done || s.no) return;
+      var R = legRange(leg), a = meAlong(leg);
+      if (!s.on) {
+        var forward = s.last == null || a > s.last;
+        s.hits = a != null && me.speed >= BUS_SPEED && a > R.boardAt + 50 && a < R.alightAt - 30 && forward ? s.hits + 1 : 0;
+        s.last = a;
+        if (s.hits >= 2) { s.on = true; s.along = a; track('riding-detected', { route: R.route, tracked: !!S.ride[key] }); }
+        return;
+      }
+      if (a != null) { s.along = Math.max(s.along, a); s.miss = 0; }
+      else if (me.fix.acc <= 50) s.miss++;
+      // A tracked bus right where you are is the one you're on: ring it on the map.
+      if (!S.ride[key]) {
+        var b = (live.buses || []).filter(function (x) {
+          return x.dir && x.dir.route.id === R.route && x.dir.key === R.dir && Math.abs(x.along - s.along) < 120;
+        })[0];
+        if (b && b.bus_id !== S.notOn[key]) S.ride[key] = b.bus_id;
+      }
+      if (!s.buzzed && R.alightAt - s.along < 500) {
+        s.buzzed = true;
+        if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+        toast(t('ride.nextStop', { stop: stopName(leg.alight) }), 6000);
+      }
+      if ((s.along >= R.alightAt - 40 && me.speed < STOP_SPEED) || s.miss >= 2) { s.on = false; s.done = true; delete S.ride[key]; }
+    });
+  }
+
+  // No trip open: you're on a tracked bus when you're on its road, moving at bus speed, at or just
+  // ahead of where it last reported (its position is up to 20 s old, so up to 400 m behind you),
+  // for two of its reports running. The home page then offers to follow it.
+  var free = { cand: null, hits: 0, seen: 0, on: null, away: 0, no: {} };
+  function trackFree() {
+    if (S.view === 'detail' || S.view === 'results' || !me.fix || me.fix.acc > 60) return;
+    var was = free.on, best = null;
+    (live.buses || []).forEach(function (b) {
+      if (!b.dir || b.wrongWay || b.state === 'depot' || b.state === 'off' || free.no[b.bus_id]) return;
+      var g = dirGeom(b.dir.route.id, b.dir.key), mine = null;
+      alongCands(g, me.fix).forEach(function (c) {
+        if (c.off <= 40 && (!mine || Math.abs(c.along - b.along) < Math.abs(mine.along - b.along))) mine = c;
+      });
+      if (!mine) return;
+      var lead = mine.along - b.along;
+      if (lead >= -60 && lead <= 400 && (!best || Math.abs(lead) < Math.abs(best.lead))) best = { b: b, lead: lead };
+    });
+    if (free.on) {
+      // Still with it while near its road (stopped at a halt counts); off it after two fixes away.
+      var on = best && best.b.bus_id === free.on;
+      free.away = on ? 0 : free.away + 1;
+      if (free.away >= 2) { free.on = null; free.cand = null; free.hits = 0; }
+    } else if (best && me.speed >= BUS_SPEED) {
+      if (free.cand !== best.b.bus_id) { free.cand = best.b.bus_id; free.hits = 0; free.seen = 0; }
+      if (best.b.timestamp !== free.seen) { free.hits++; free.seen = best.b.timestamp; }
+      if (free.hits >= 2) { free.on = free.cand; free.away = 0; track('bus-spotted', { route: best.b.dir.route.id }); }
+    } else if (!best) { free.cand = null; free.hits = 0; }
+    if (free.on !== was && (S.view === 'home' || S.view === 'route' || S.view === 'saved')) renderPanel();
+  }
+  function freeBus() {
+    return free.on ? (live.buses || []).filter(function (b) { return b.bus_id === free.on; })[0] || null : null;
+  }
+  // The card on the home page when you seem to be on a bus with no trip open.
+  function freeCard() {
+    var b = freeBus();
+    if (!b || !b.dir) return null;
+    var r = b.dir.route, k = b.dir.key;
+    return h('div', { class: 'me-card free' }, icon('directions_bus'),
+      h('div', { class: 'free-text' },
+        h('div', { text: t('free.onBus', { route: r.id, to: dirTo(r.id, k) }) }),
+        h('div', { class: 'free-sub', text: t('free.sub', { reg: b.registration_number, stop: stopName(nextStopOf(b)) }) }),
+        h('div', { class: 'free-acts' },
+          h('button', { class: 'chip-btn', type: 'button', onClick: function () {
+            track('follow-bus', { route: r.id });
+            openRoute(r.id, k); live.highlight = b.bus_id; highlightBus();
+            if (G.ok) { G.map.panTo({ lat: b.lat, lng: b.lng }); if (G.map.getZoom() < 15) G.map.setZoom(15); }
+          } }, t('free.follow')),
+          h('button', { class: 'text-btn', type: 'button', onClick: function () { free.no[b.bus_id] = true; free.on = null; renderPanel(); } }, t('ride.notOn')))));
+  }
+
+  // The card at the top of the directions: where you are on this trip, from your location.
+  function meCard(j) {
+    if (!('geolocation' in navigator)) return null;
+    if (!me.on || j.direct) return null;
+    if (!me.fix) return h('div', { class: 'me-card' }, icon('my_location'), h('span', { text: t('me.finding') }));
+    var text, buses = [];
+    j.legs.forEach(function (leg, idx) { if (leg.type === 'bus') buses.push({ leg: leg, key: legKey(idx) }); });
+    // The bus you're on, else the first bus you haven't ridden yet (a later one ridden counts for it).
+    var lastDone = -1;
+    buses.forEach(function (b, k) { var s = S.me[b.key]; if (s && (s.on || s.done)) lastDone = k; });
+    var on = buses.filter(function (b) { return S.me[b.key] && S.me[b.key].on; })[0];
+    var next = on ? null : buses[lastDone + 1] && !(S.me[buses[lastDone + 1].key] || {}).done ? buses[lastDone + 1] : null;
+    if (on) {
+      var ride = rideBus(on.leg, on.key), R = legRange(on.leg);
+      var left = R.g.stopAt.filter(function (a, i) { return i > R.board && i <= R.alight && a > ride.along + 15; }).length;
+      text = left <= 1 || R.alightAt - ride.along < 60 ? rideLive(on.leg, ride).text
+        : t('me.onBus', { route: on.leg.routeId, stops: t('stops', { n: left }), stop: stopName(on.leg.alight) });
+    } else if (next) {
+      var stop = net.stops[next.leg.board], m = MP.estimateWalk(me.fix, stop);
+      text = m <= Math.max(40, Math.min(me.fix.acc || 0, 80)) ? t('me.atStop', { stop: stopName(next.leg.board) })
+        : t('me.toStop', { dist: fmtDist(m), stop: stopName(next.leg.board) });
+    } else {
+      var dest = S.result.to, m2 = MP.estimateWalk(me.fix, dest);
+      text = m2 <= Math.max(40, Math.min(me.fix.acc || 0, 80)) ? t('me.arrived', { place: pointName(dest) })
+        : t('me.toDest', { dist: fmtDist(m2), place: pointName(dest) });
+    }
+    return h('div', { class: 'me-card' + (on ? ' riding' : '') }, icon('my_location'),
+      h('span', { text: text }),
+      me.fix.acc > 100 ? h('span', { class: 'me-acc', text: t('me.rough', { dist: fmtDist(me.fix.acc) }) }) : null);
+  }
+
+  (function () {
+    var b = $('#locate-btn');
+    if (b) b.addEventListener('click', function () { if (me.on && me.fix) centreOnMe(); else startMe(true); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') { if (me.on) startMe(false); } else pauseMe();
+    });
+    // Back on: if you turned it on before and the browser already allows it, without asking again.
+    var was = false;
+    try { was = localStorage.getItem(ME_KEY) === '1'; } catch (e) {}
+    if (was && navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then(function (r) { if (r.state === 'granted') startMe(false, 'auto'); }, function () {});
+    }
+  })();
+
+  /* =====================================================================
+   * Mobile bottom sheet
+   * =================================================================== */
+
+  var sheetState = 'peek';
+  function sheetHeight(state) {
+    var vh = window.innerHeight;
+    var top = $('#search').getBoundingClientRect().bottom;
+    if (state === 'full') return Math.max(200, vh - top - 8);
+    if (state === 'min') return 96;
+    if (state === 'steps') return Math.min(sheetHeight('full'), Math.round(vh * 0.72));   // directions: every step, a strip of map above
+    return Math.round(vh * (S.view === 'results' ? 0.54 : 0.46));
+  }
+  function setSheet(state) {
+    sheetState = state;
+    document.documentElement.setAttribute('data-sheet', state);
+    if (!mobileMQ.matches) return;
+    document.documentElement.style.setProperty('--sheet-h', sheetHeight(state) + 'px');
+  }
+  (function bindSheet() {
+    var handle = $('#sheet-handle'), sheet = $('#sheet');
+    var startY = 0, startH = 0, dragging = false, moved = false;
+    handle.addEventListener('pointerdown', function (e) {
+      if (!mobileMQ.matches) return;
+      dragging = true; moved = false; startY = e.clientY; startH = sheet.getBoundingClientRect().height;
+      sheet.classList.add('dragging'); handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      var dy = startY - e.clientY;
+      if (Math.abs(dy) > 4) moved = true;
+      var hgt = Math.min(sheetHeight('full'), Math.max(72, startH + dy));
+      document.documentElement.style.setProperty('--sheet-h', hgt + 'px');
+    });
+    function end(e) {
+      if (!dragging) return;
+      dragging = false; sheet.classList.remove('dragging');
+      if (!moved) { setSheet(sheetState === 'full' || sheetState === 'steps' ? 'peek' : S.view === 'detail' ? 'steps' : 'full'); if (S.view === 'detail') refreshMap(); return; }
+      var hgt = sheet.getBoundingClientRect().height;
+      var opts = ['min', 'peek', 'steps', 'full'].map(function (s) { return { s: s, d: Math.abs(sheetHeight(s) - hgt) }; });
+      opts.sort(function (a, b) { return a.d - b.d; });
+      setSheet(opts[0].s);
+      if (S.view === 'detail' || S.view === 'results') refreshMap();
+    }
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+    handle.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet(sheetState === 'full' || sheetState === 'steps' ? 'peek' : 'full'); }
+    });
+    window.addEventListener('resize', function () { setSheet(sheetState); });
+    mobileMQ.addEventListener('change', function () {
+      document.documentElement.style.removeProperty('--sheet-h');
+      setSheet(sheetState);
+      if (G.ok) G.map.setOptions({ zoomControl: !mobileMQ.matches });
+    });
+  })();
+
+  /* =====================================================================
+   * About dialog, swap, clear
+   * =================================================================== */
+
+  var lastFocus = null;
+  function openDialog(el, focusSel) {
+    lastFocus = document.activeElement;
+    el.hidden = false;
+    (el.querySelector(focusSel || '[data-close]') || el.querySelector('[data-close]')).focus();
+    syncBack();
+  }
+  function closeDialog(el) {
+    el.hidden = true;
+    if (lastFocus && document.body.contains(lastFocus)) lastFocus.focus();
+    syncBack();
+  }
+  function openAbout() { track('about-opened'); openDialog($('#about')); }
+  $('#about-feedback').addEventListener('click', function () { closeDialog($('#about')); openFeedback(); });
+  // The logo starts again; on a phone with a trip open it's an arrow, and goes back one step instead.
+  $('#home-btn').addEventListener('click', function () { if ($('#search').classList.contains('compact')) goBack(); else goHomePage(); });
+  document.querySelectorAll('.modal').forEach(function (m) {
+    m.addEventListener('click', function (e) { if (e.target === m || e.target.closest('[data-close]')) closeDialog(m); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var open = [].filter.call(document.querySelectorAll('.modal'), function (m) { return !m.hidden; })[0];
+    if (open) closeDialog(open);
+    else if (!menuEl.hidden) { closeMenu(); menuBtn.focus(); }
+  });
+  function showErr(el, msg) { el.textContent = msg; el.hidden = false; }
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  /* ---------- phone: fold the search to one line while a trip is open ---------- */
+
+  function syncCompact() {
+    var on = mobileMQ.matches && !S.editing && S.from && S.to && (S.view === 'results' || S.view === 'detail' || S.view === 'loading');
+    $('#search').classList.toggle('compact', !!on);
+    $('#home-btn').setAttribute('aria-label', t(on ? 'common.back' : 'search.home'));
+    var ts = $('#trip-summary');
+    ts.hidden = !on;
+    if (!on) return;
+    var tx = ts.querySelector('.ts-text');
+    tx.textContent = '';
+    append(tx, [h('span', { class: 'ts-from' }, h('span', { text: pointName(S.from) })), h('span', { class: 'ts-to' }, h('span', { text: pointName(S.to) }))]);
+    ts.setAttribute('aria-label', t('search.edit', { from: pointName(S.from), to: pointName(S.to) }));
+  }
+  $('#trip-summary').addEventListener('click', function () {
+    S.editing = true;
+    syncCompact();
+    setSheet(sheetState);
+    toInput.focus();
+  });
+  [fromInput, toInput].forEach(function (input) {
+    input.addEventListener('blur', function () {
+      setTimeout(function () {
+        if (document.activeElement === fromInput || document.activeElement === toInput || !S.editing) return;
+        S.editing = false; syncCompact(); setSheet(sheetState);
+      }, 200);
+    });
+  });
+
+  /* ---------- menu: account, saved routes, language, feedback, about ---------- */
+
+  var menuEl = $('#menu'), menuCard = $('#menu-card'), menuBtn = $('#menu-btn');
+
+  function avatar(u) {
+    var a = h('span', { class: 'avatar', 'aria-hidden': 'true' });
+    if (u.photo) a.appendChild(h('img', { src: u.photo, alt: '', referrerpolicy: 'no-referrer' }));
+    else a.textContent = (u.name || u.email || '?').trim().charAt(0).toUpperCase();
+    return a;
+  }
+  function renderMenuButton() {
+    var u = ACC.state().user;
+    menuBtn.textContent = '';
+    append(menuBtn, u ? avatar(u) : icon('menu'));
+    menuBtn.setAttribute('aria-label', u ? t('menu.openSignedIn', { name: u.name || u.email }) : t('menu.open'));
+  }
+  function menuItem(ic, label, onClick, count) {
+    return h('button', { class: 'menu-item', type: 'button', onClick: onClick },
+      icon(ic), h('span', { text: label }), count ? h('span', { class: 'count', text: String(count) }) : null);
+  }
+  function renderMenu() {
+    var st = ACC.state(), u = st.user, acct = null;
+    menuCard.textContent = '';
+    if (u) {
+      acct = h('div', { class: 'acct' }, h('div', { class: 'acct-user' }, avatar(u),
+        h('div', { class: 'who' }, h('div', { class: 'name', text: u.name || u.email }), u.name ? h('div', { class: 'email', text: u.email }) : null)));
+    } else if (st.configured) {
+      acct = h('div', { class: 'acct' }, h('h3', { text: t('menu.signInTitle') }), h('p', { text: t('menu.signInText') }),
+        h('button', { class: 'btn primary block', type: 'button', onClick: function () { closeMenu(); openSignIn(); } }, t('signin.button')));
+    }
+    append(menuCard, [
+      acct,
+      h('ul', { class: 'menu-list' },
+        h('li', null, menuItem('bookmark', t('menu.saved'), function () { closeMenu(); openSaved(); }, st.routes.length)),
+        h('li', { class: 'menu-langs', role: 'group', 'aria-label': t('menu.language') }, icon('language'), Object.keys(I.langs).map(function (l) {
+          return h('button', { type: 'button', lang: l, 'aria-pressed': String(l === I.lang), onClick: function () { closeMenu(); setLanguage(l); } }, I.langs[l]);
+        })),
+        h('li', null, menuItem('rate_review', t('menu.feedback'), function () { closeMenu(); openFeedback(); })),
+        h('li', null, menuItem('info', t('menu.about'), function () { closeMenu(); openAbout(); }))),
+      u ? h('ul', { class: 'menu-list signout' }, h('li', null, menuItem('logout', t('menu.signOut'), function () {
+        closeMenu();
+        ACC.signOut().then(function () { toast(t('toast.signedOut')); }, failToast);
+      }))) : null
+    ]);
+  }
+  function openMenu() {
+    renderMenu();
+    menuEl.hidden = false;
+    menuBtn.setAttribute('aria-expanded', 'true');
+    var first = menuCard.querySelector('button');
+    if (first) first.focus();
+    syncBack();
+  }
+  function closeMenu() { menuEl.hidden = true; menuBtn.setAttribute('aria-expanded', 'false'); syncBack(); }
+  menuBtn.addEventListener('click', function () { if (menuEl.hidden) openMenu(); else closeMenu(); });
+  menuEl.addEventListener('click', function (e) { if (e.target === menuEl) { closeMenu(); menuBtn.focus(); } });
+
+  /* ---------- saved routes: one tap from the header ---------- */
+
+  var savedBtn = $('#saved-btn');
+  function renderSavedBtn() {
+    var n = ACC.state().routes.length, badge = savedBtn.querySelector('.count-badge');
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.hidden = !n;
+    savedBtn.setAttribute('aria-pressed', String(S.view === 'saved'));
+    savedBtn.setAttribute('aria-label', t('menu.saved') + (n ? ' (' + n + ')' : ''));
+    savedBtn.title = t('menu.saved');
+  }
+  // A second tap goes back to where you were.
+  savedBtn.addEventListener('click', function () {
+    if (S.view !== 'saved') { openSaved(); return; }
+    S.view = S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : 'home';
+    renderPanel(); refreshMap();
+  });
+
+  /* ---------- language: top-right corner ---------- */
+
+  var langBtn = $('#lang-btn'), langPop = $('#lang-pop');
+  var LANG_CODES = { en: 'EN', si: 'SI', ta: 'TA' };   // on the button; the list gives the full names
+  function renderLangBtn() {
+    langBtn.querySelector('.lang-name').textContent = I.langs[I.lang];
+    langBtn.querySelector('.lang-code').textContent = LANG_CODES[I.lang];
+    langBtn.setAttribute('aria-label', t('menu.language') + ': ' + I.langs[I.lang]);
+    langPop.setAttribute('aria-label', t('menu.language'));
+    langPop.textContent = '';
+    Object.keys(I.langs).forEach(function (l) {
+      langPop.appendChild(h('button', { type: 'button', lang: l, 'aria-pressed': String(l === I.lang), onClick: function () { closeLang(); setLanguage(l); langBtn.focus(); } },
+        h('span', { class: 'lang-opt-code', text: LANG_CODES[l] }), h('span', { text: I.langs[l] }), l === I.lang ? icon('check') : null));
+    });
+  }
+  function openLang() {
+    langPop.hidden = false; langBtn.setAttribute('aria-expanded', 'true');
+    langPop.querySelector('[aria-pressed="true"]').focus();
+  }
+  function closeLang() { langPop.hidden = true; langBtn.setAttribute('aria-expanded', 'false'); }
+  langBtn.addEventListener('click', function () { if (langPop.hidden) openLang(); else closeLang(); });
+  document.addEventListener('pointerdown', function (e) { if (!langPop.hidden && !e.target.closest('#lang')) closeLang(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !langPop.hidden) { closeLang(); langBtn.focus(); } });
+
+  // Everything on screen switches at once; Google's map labels follow the next time the app opens.
+  function setLanguage(l) {
+    if (l === I.lang) return;
+    track('language', { lang: l });
+    I.set(l);
+    syncAsAt(); syncPlaceholder(); syncCredit(); syncOrgLinks(); renderLangBtn();
+    if (S.from) fromInput.value = pointName(S.from);
+    if (S.to) toInput.value = pointName(S.to);
+    G.token = null;
+    renderMenuButton(); if (!menuEl.hidden) renderMenu(); renderPanel();
+    if (G.ok) { refreshMap({ keepView: true }); toast(t('toast.mapLanguage'), 5000); }
+  }
+
+  /* ---------- sign in ---------- */
+
+  var signinEl = $('#signin'), signinBody = $('#signin-body');
+  var GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+  function googleG() { var d = h('span'); d.innerHTML = GOOGLE_G; return d.firstChild; }
+
+  function openSignIn() { renderSignIn('start'); openDialog(signinEl, '.btn-google, input, [data-close]'); }
+  function renderSignIn(step, email) {
+    signinBody.textContent = '';
+    var st = ACC.state();
+    if (!st.configured) { append(signinBody, h('p', { class: 'lead', text: t('signin.unavailable') })); return; }
+    if (step === 'sent') {
+      append(signinBody, h('div', { class: 'sent' }, icon('mail'),
+        h('p', { class: 'lead', text: t('signin.sent', { email: email }) }), h('p', { class: 'fine', text: t('signin.sentHint') })));
+      return;
+    }
+    var err = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    var emailIn = h('input', { type: 'email', id: 'si-email', autocomplete: 'email', maxlength: '200', required: true });
+    if (step === 'confirm') {
+      // The emailed link was opened on a different device: Firebase needs the address again.
+      var finish = h('button', { class: 'btn primary block', type: 'submit' }, t('signin.finish'));
+      append(signinBody, [h('form', {
+        class: 'signin-form', novalidate: true, onSubmit: function (e) {
+          e.preventDefault();
+          finish.disabled = true;
+          ACC.completeEmailLink(emailIn.value.trim()).then(function () { closeDialog(signinEl); toast(t('toast.signedIn')); },
+            function (e2) { console.warn(e2); finish.disabled = false; showErr(err, t('signin.finishFailed')); });
+        }
+      }, h('p', { class: 'lead', text: t('signin.confirm') }), h('label', { class: 'field-label', for: 'si-email', text: t('signin.email') }), emailIn, finish), err]);
+      return;
+    }
+    var send = h('button', { class: 'btn block', type: 'submit' }, icon('mail'), t('signin.sendLink'));
+    append(signinBody, [
+      h('p', { class: 'lead', text: t('signin.why') }),
+      h('button', {
+        class: 'btn btn-google block', type: 'button', onClick: function () {
+          err.hidden = true;
+          ACC.signInGoogle().then(function () { closeDialog(signinEl); toast(t('toast.signedIn')); }, function (e) {
+            console.warn(e);
+            if (e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request')) return;
+            showErr(err, t('signin.googleFailed'));
+          });
+        }
+      }, googleG(), t('signin.google')),
+      h('div', { class: 'or', text: t('signin.or') }),
+      h('form', {
+        class: 'signin-form', novalidate: true, onSubmit: function (e) {
+          e.preventDefault();
+          var v = emailIn.value.trim();
+          if (!EMAIL_RE.test(v)) { showErr(err, t('signin.badEmail')); emailIn.focus(); return; }
+          send.disabled = true;
+          ACC.sendLink(v).then(function () { renderSignIn('sent', v); }, function (e2) {
+            console.warn(e2); send.disabled = false; showErr(err, t('signin.linkFailed'));
+          });
+        }
+      }, h('label', { class: 'field-label', for: 'si-email', text: t('signin.email') }), emailIn, send),
+      err,
+      h('p', { class: 'fine', text: t('signin.privacy') })
+    ]);
+  }
+
+  /* ---------- feedback ---------- */
+
+  var fbEl = $('#feedback'), fbForm = $('#feedback-form'), fbErr = $('#fb-error');
+  function openFeedback() {
+    fbErr.hidden = true;
+    var u = ACC.state().user;
+    if (u && u.email && !fbForm.email.value) fbForm.email.value = u.email;
+    openDialog(fbEl, 'textarea');
+  }
+  // What was on screen, so a report like "this route is wrong" can be followed up. Only the kind
+  // of start and destination (address, stop, my location…), never the places themselves.
+  function feedbackContext() {
+    var parts = ['view: ' + S.view];
+    if (S.from) parts.push('from: ' + pointKind(S.from));
+    if (S.to) parts.push('to: ' + pointKind(S.to));
+    if (S.route) parts.push('route: ' + S.route);
+    return parts.join('; ');
+  }
+  // Feedback into a Google Sheet, through the Google Form linked to it. The form's pre-filled link
+  // (made with Type "idea", Feedback "test", Email "test@example.com", optionally App "app") says
+  // which question is which. Sent in the background; Google doesn't let the page read its answer,
+  // so a request that went out counts as sent. Without a form, Firebase if that's set up.
+  var FB_FORM = (function (link) {
+    if (!link) return null;
+    try {
+      var u = new URL(link), map = {}, roles = { idea: 'kind', test: 'message', 'test@example.com': 'email', app: 'context' };
+      u.searchParams.forEach(function (v, k) {
+        var role = roles[String(v).trim().toLowerCase()];
+        if (/^entry\.\d+$/.test(k) && role) map[role] = k;
+      });
+      return map.message ? { action: u.origin + u.pathname.replace(/\/viewform$/, '/formResponse'), map: map } : null;
+    } catch (e) { return null; }
+  })(String(cfg.FEEDBACK_FORM_LINK || '').trim());
+  function sendFeedbackForm(f) {
+    var data = new URLSearchParams();
+    Object.keys(FB_FORM.map).forEach(function (role) { if (f[role]) data.append(FB_FORM.map[role], f[role]); });
+    return fetch(FB_FORM.action, { method: 'POST', mode: 'no-cors', body: data });
+  }
+
+  fbForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var msg = fbForm.message.value.trim(), email = fbForm.email.value.trim();
+    if (!msg) { showErr(fbErr, t('feedback.empty')); fbForm.message.focus(); return; }
+    if (email && !EMAIL_RE.test(email)) { showErr(fbErr, t('signin.badEmail')); fbForm.email.focus(); return; }
+    var btn = fbForm.querySelector('[type="submit"]');
+    btn.disabled = true; fbErr.hidden = true;
+    var f = { message: msg, kind: fbForm.kind.value, email: email, lang: I.lang, context: 'lang: ' + I.lang + '; ' + feedbackContext() };
+    (FB_FORM ? sendFeedbackForm(f) : ACC.sendFeedback(f))
+      .then(function () { track('feedback-sent', { kind: f.kind }); fbForm.reset(); closeDialog(fbEl); toast(t('toast.feedbackSent')); },
+        function (err) { console.warn(err); showErr(fbErr, t(FB_FORM || ACC.state().configured ? 'feedback.failed' : 'feedback.unavailable')); })
+      .then(function () { btn.disabled = false; });
+  });
+
+  // Signing in or out, or a saved route added anywhere: refresh what shows it.
+  ACC.onChange(function (st) {
+    renderMenuButton(); renderSavedBtn();
+    if (!menuEl.hidden) renderMenu();
+    if (['home', 'saved', 'results', 'detail'].indexOf(S.view) >= 0) updatePanel();
+    if (st.needEmail && signinEl.hidden) { openDialog(signinEl, 'input'); renderSignIn('confirm'); signinEl.querySelector('input').focus(); }
+  });
+
+  $('#swap-btn').addEventListener('click', function () {
+    var f = S.from; S.from = S.to; S.to = f;
+    fromInput.value = S.from ? pointName(S.from) : '';
+    toInput.value = S.to ? pointName(S.to) : '';
+    syncClearButtons();
+    if (S.from && S.to) runPlan(); else refreshMap();
+  });
+
+  document.querySelectorAll('.clear-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var which = b.getAttribute('data-for');
+      S[which] = null;
+      inputFor(which).value = '';
+      syncClearButtons();
+      S.result = null; S.sel = -1;
+      if (S.view !== 'route' && S.view !== 'saved') S.view = 'home';
+      renderPanel(); refreshMap();
+      inputFor(which).focus();
+    });
+  });
+
+  document.addEventListener('pointerdown', function (e) {
+    if (!suggestEl.hidden && !e.target.closest('#search')) { closeSuggest(); fromInput.blur(); toInput.blur(); }
+  });
+
+  /* ---------- start ---------- */
+
+  bindInput('from');
+  bindInput('to');
+  syncClearButtons();
+  renderMenuButton();
+  renderLangBtn();
+  renderSavedBtn();
+  TR = window.Trips({ D: window.METRO_DATA, geom: dirGeom, live: function () { return live; }, ready: ready, stations: stations, tables: window.NEXTHALT_TABLES || {}, GR: GR, TT: TT, MP: MP });
+  window.METRO_DATA.routes.forEach(function (r) { TT.load(r); });
+  if (!restoreTrip()) renderPanel();
+  setSheet('peek');
+  pollLive();
+  initGoogle().then(function () { if (live.buses) drawLive(live.buses); });
+
+  // Exposed for the tests in NextHalt-tests and the browser console.
+  window.MetroApp = { state: S, trips: TR, plan: runPlan, setPoint: setPoint, live: live, dirGeom: dirGeom, retime: updateLiveLines };
+})();
