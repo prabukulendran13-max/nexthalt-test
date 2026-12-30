@@ -12,7 +12,8 @@
  *
  * `how` says how each option does right now:
  *   timed(j)  its best way, { arrive, wait } in minutes from now, or null if it can't all be timed
- *   rate(j)   for the order: arrival plus half the waiting and walking, estimated where it can't be timed
+ *   rate(j)   for the order: arrival plus a share of the trip's length, waiting, walking and fare; estimated
+ *             where it can't be timed
  *   over(j)   true if its last bus has gone
  *   blind     true when no bus is tracked, so only walking can be compared */
 (function (root) {

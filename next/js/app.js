@@ -888,14 +888,15 @@
     return busMins(R.route, R.dir, 0, R.g.stopAt[R.g.stopAt.length - 1]) / Math.max(1, n);
   }
   // How good an option is, for the order only (never shown): when you'd get there, in minutes from now,
-  // plus half the minutes spent waiting at changes and half those walked, so that a trip which arrives
-  // sooner isn't put below one that only waits a little less. A bus that can't be
+  // plus a share of what the trip costs you: a quarter of its minutes (so of two that arrive together, the
+  // one that leaves later wins), another quarter of those spent waiting, half of those walked, and its fare
+  // at Rs 10 a minute. A bus that can't be
   // timed yet is taken to come after half the usual gap: measured where three or more are running, else
   // the time the route takes shared between the buses on it (few buses, long wait).
   function rate(j) {
     var w = timed(j);
-    var walked = j.off / 160;   // half of its minutes, at 80 m a minute
-    if (w) return w.arrive + w.wait / 2 + walked + (w.tight ? 4 : 0);   // a change you may well miss
+    var costs = j.off / 160 + (usesTuk(j) ? 0 : (journeyFare(j) || 0) / 10);   // walked at 80 m a minute
+    if (w) return w.arrive + (w.arrive - (w.leave || 0)) / 4 + w.wait / 4 + costs + (w.tight ? 4 : 0);   // 4: a change you may well miss
     var at = 0, waited = 0, onBus = false;
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
@@ -906,7 +907,7 @@
       onBus = true;
       at += wait + s.ride;
     });
-    return at + waited / 2 + walked;
+    return at * 1.25 + waited / 4 + costs;
   }
   function addAlternatives(r) {
     var more = window.Choose.options(net, r, how());
