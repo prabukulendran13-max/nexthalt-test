@@ -19,6 +19,7 @@
     boardWithin: 150  // how far ahead a bus can be timed at your stop
   };
 
+  // b.spare = how early to be at the first stop for this bus, if it isn't tracked and so is less certain.
   // A bus's own time on the road if it has one (b.ride), else the step's.
   function ride(s, b) { return b.ride != null ? b.ride : s.ride; }
 
@@ -55,7 +56,7 @@
       var r = follow(steps, i + 1, b.eta + ride(first, b), o);
       r.boards[i] = { id: b.id, at: b.eta, off: b.eta + ride(first, b), bus: b };
       r.firstId = b.id;
-      r.leave = Math.max(0, spare - Math.max(o.buffer, Math.min(o.early[2], o.early[0] + o.early[1] * b.eta)));
+      r.leave = Math.max(0, spare - (b.spare != null ? b.spare : Math.max(o.buffer, Math.min(o.early[2], o.early[0] + o.early[1] * b.eta))));
       r.rush = spare < o.buffer;
       ways.push(r);
     });

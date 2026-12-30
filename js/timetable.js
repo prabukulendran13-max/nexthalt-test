@@ -1,7 +1,7 @@
 /* Lanka Metro's public timetable: when buses set off, and which bus runs each trip.
  *
- * Used only for buses that haven't left their first stop: live positions can't say when those will
- * go. Checked on 29 Dec 2026: buses set off a median 2.5 minutes after the timetable, but ran about 14
+ * Used for buses that haven't left their first stop (live positions can't say when those will go), and
+ * for all of them when there are no live buses. Checked on 29 Dec 2026: buses set off a median 2.5 minutes after the timetable, but ran about 14
  * minutes behind it by later stops, so from the first stop on, times come from traffic (app.js).
  * Trips with no bus assigned are left out, as LMT GO does: with those gone, all 54 CM03 trips at Delkanda
  * Junction on 29 Dec 2026 matched LMT GO's own schedule screen, to the minute and the bus. */
@@ -78,6 +78,16 @@
       return { leaves: leaves, due: trip.t, plate: trip.plate, bus: b || null };
     }).filter(Boolean).sort(function (a, b) { return a.leaves - b.leaves; });
   }
+  // With no live buses: each bus that should still reach a stop `run` minutes' drive from the first, from its
+  // start time and the drive: { due, leaves, at (ms), plate }. Against 1,400 real arrivals on 29 and 30 Dec
+  // 2026 this was 3 to 7 minutes out; the timetable's own times for later stops were 5 to 20 out.
+  function byStart(routeId, dir, run, now) {
+    var g = got[routeId];
+    if (!g || !g.dirs || g.day !== dayStart(now)) return null;
+    return g.dirs[dir].map(function (x) { return { due: x.t, leaves: x.t + SETS_OFF, at: x.t + SETS_OFF + run * MIN, plate: x.plate }; })
+      .filter(function (x) { return x.at >= now && x.due <= now + AHEAD; });
+  }
+  function ready() { var d = dayStart(Date.now()); return Object.keys(got).some(function (id) { return got[id].dirs && got[id].day === d; }); }
   // Is anything due to set off this way later today than toLeave() looks? null when unknown.
   function anyLeft(routeId, dir) {
     var g = got[routeId], now = Date.now();
@@ -85,5 +95,5 @@
   }
   function pending(routeId) { return !!(got[routeId] && got[routeId].loading && !got[routeId].dirs); }
 
-  window.Timetable = { load: load, toLeave: toLeave, anyLeft: anyLeft, pending: pending, dayStart: dayStart, dayName: dayName, _got: got };
+  window.Timetable = { load: load, toLeave: toLeave, byStart: byStart, ready: ready, anyLeft: anyLeft, pending: pending, dayStart: dayStart, dayName: dayName, _got: got };
 })();

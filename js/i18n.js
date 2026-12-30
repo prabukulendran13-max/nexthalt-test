@@ -66,6 +66,9 @@
     "live.status.none": "No buses are being tracked right now.",
     "live.status.stale": "Lanka Metro's live bus feed isn't updating right now, so no buses are shown.",
     "live.status.off": "Live buses are unavailable right now.",
+    "live.timetable.off": "Live buses are unavailable right now, so these times are from the timetable.",
+    "live.timetable.none": "No buses are being tracked right now, so these times are from the timetable.",
+    "live.timetable.bus": "By the timetable",
     "live.status.count": { one: "{n} Metro bus is on the map live now.", other: "{n} Metro buses are on the map live now." },
 
     "stops": { one: "{n} stop", other: "{n} stops" },
