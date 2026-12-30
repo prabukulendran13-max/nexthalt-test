@@ -11,6 +11,7 @@
 (function (root) {
   'use strict';
   var MIN = 60000, END = 120;            // this close to the last stop, a bus is there
+  var LOOSE = 0.15;                      // chance a trip isn't run when no bus has been put on it yet (30-31 Dec 2026: 1 in 7 never got one)
 
   function make(net, P) {
     var N = P.numbers;
@@ -18,6 +19,7 @@
 
     /* x: { now, day (both ms), starts: { key: [{ t (ms), plate }] }, traffic: { key: [seconds per equal section] },
      *      usual: { key: true } for lines whose departure times are a usual day's, not today's,
+     *      loose: { key: true } for lines whose buses for that day aren't settled yet (some of those trips won't run),
      *      live: [{ reg, key, along, atStart, t (ms, when it was there), still (minutes) }] or null when there are no live buses } */
     function build(x) {
       var hour = (x.now - x.day) / 3600000, now = (x.now - x.day) / MIN, traffic = x.traffic || {}, out = [], prof = {};
@@ -60,7 +62,7 @@
           var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, Math.max(now, leaves)), from = 0;
           if (leaves + m[m.length - 1] < now) return;
           while (leaves + m[from] < now) from++;
-          out.push({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', ghost: N.miss.never, t: m.map(function (r) { return leaves + r; }) });
+          out.push({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', ghost: x.loose && x.loose[key] ? LOOSE : N.miss.never, t: m.map(function (r) { return leaves + r; }) });
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {

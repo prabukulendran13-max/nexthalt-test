@@ -3,7 +3,8 @@
  * Only the departure times are used: by later stops buses run about 14 minutes behind the timetable (29 Dec 2026), so
  * from the first stop on, times come from where the buses are and how long they take (board.js).
  * Trips with no bus assigned are left out, as LMT GO does: with those gone, all 54 CM03 trips at Delkanda
- * Junction on 29 Dec 2026 matched LMT GO's own schedule screen, to the minute and the bus. */
+ * Junction on 29 Dec 2026 matched LMT GO's own schedule screen, to the minute and the bus.
+ * A route whose buses for a day aren't settled yet (not published, or most trips have none) keeps them all, and says so: loose(). */
 (function () {
   'use strict';
   var URL = 'https://metrobusapiprod.eimsky.com/fare-service/api/v1/public/timetable';
@@ -28,7 +29,7 @@
       keys.sort(function (a, b) { return share(b) - share(a); })[0];
   }
 
-  // days: 0 = today, 1 = tomorrow. Resolves to true when something new came.
+  // days: 0 = today, 1 = tomorrow, up to a week. Resolves to true when something new came.
   function load(route, days) {
     var k = key(route.id, days), g = got[k] || (got[k] = {}), now = Date.now(), start = dayStart(now) + (days || 0) * DAY;
     if (g.loading || (g.dirs && now - g.at < KEEP) || now - g.tried < RETRY) return g.loading || Promise.resolve(false);
@@ -37,17 +38,19 @@
       if (!r.ok) throw new Error('timetable ' + r.status);
       return r.json();
     }).then(function (j) {
-      var dirs = {};
+      var dirs = {}, all = 0, set = 0;
       Object.keys(route.dirs).forEach(function (d) { dirs[d] = []; });
-      if (!j.data.roster_published) throw new Error('timetable not published');
       j.data.directions.forEach(function (d) {
         var to = dirOf(route, d);
         d.trips.forEach(function (x) {
           var p = /^(\d+):(\d+)$/.exec(x.times[0] || '');
-          if (p && x.bus && x.bus.plate) dirs[to].push({ t: start + (p[1] * 60 + +p[2]) * MIN, plate: x.bus.plate });
+          if (!p) return;
+          all++; if (x.bus && x.bus.plate) set++;
+          dirs[to].push({ t: start + (p[1] * 60 + +p[2]) * MIN, plate: x.bus && x.bus.plate || '' });
         });
       });
-      Object.keys(dirs).forEach(function (d) { dirs[d].sort(function (a, b) { return a.t - b.t; }); });
+      g.loose = !j.data.roster_published || (all > 0 && set < all / 2);
+      Object.keys(dirs).forEach(function (d) { dirs[d] = dirs[d].filter(function (s) { return g.loose || s.plate; }).sort(function (a, b) { return a.t - b.t; }); });
       g.dirs = dirs; g.at = Date.now(); g.loading = null;
       return true;
     }).catch(function (e) { console.warn(e); g.loading = null; return false; }));
@@ -59,5 +62,8 @@
     return g && g.dirs ? g.dirs[dir] : null;
   }
 
-  window.Timetable = { load: load, starts: starts, dayStart: dayStart, dayName: dayName, DAY: DAY };
+  // Are that day's buses for the route still to be settled?
+  function loose(routeId, days) { var g = got[key(routeId, days)]; return !!(g && g.loose); }
+
+  window.Timetable = { load: load, starts: starts, loose: loose, dayStart: dayStart, dayName: dayName, DAY: DAY };
 })();
