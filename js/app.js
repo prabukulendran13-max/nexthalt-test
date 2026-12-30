@@ -592,6 +592,7 @@
       if (!changed) break;
       r = MP.plan(net, from, to, extra);
     }
+    r.extra = extra;
     return r;
   }
   function atStop(p) {
@@ -888,14 +889,15 @@
     return busMins(R.route, R.dir, 0, R.g.stopAt[R.g.stopAt.length - 1]) / Math.max(1, n);
   }
   // How good an option is, for the order only (never shown): when you'd get there, in minutes from now,
-  // plus half the minutes spent waiting at changes and half those walked, so that a trip which arrives
-  // sooner isn't put below one that only waits a little less. A bus that can't be
+  // plus a share of what the trip costs you: a quarter of its minutes (so of two that arrive together, the
+  // one that leaves later wins), another quarter of those spent waiting, half of those walked, and its fare
+  // at Rs 10 a minute. A bus that can't be
   // timed yet is taken to come after half the usual gap: measured where three or more are running, else
   // the time the route takes shared between the buses on it (few buses, long wait).
   function rate(j) {
     var w = timed(j);
-    var walked = j.off / 160;   // half of its minutes, at 80 m a minute
-    if (w) return w.arrive + w.wait / 2 + walked + (w.tight ? 4 : 0);   // a change you may well miss
+    var costs = j.off / 160 + (usesTuk(j) ? 0 : (journeyFare(j) || 0) / 10);   // walked at 80 m a minute
+    if (w) return w.arrive + (w.arrive - (w.leave || 0)) / 4 + w.wait / 4 + costs + (w.tight ? 4 : 0);   // 4: a change you may well miss
     var at = 0, waited = 0, onBus = false;
     stepsOf(j).forEach(function (s, n) {
       if (s.type === 'move') { at += s.min; return; }
@@ -906,15 +908,19 @@
       onBus = true;
       at += wait + s.ride;
     });
-    return at + waited / 2 + walked;
+    return at * 1.25 + waited / 4 + costs;
   }
   function addAlternatives(r) {
     var more = window.Choose.options(net, r, how());
     // Their walks were only estimated: get Google's.
-    Promise.all([].concat.apply([], more.map(function (j) {
-      return j.legs.filter(function (l) { return l.type === 'walk' && !GR.walkNow(l.from, l.to, 'walk'); }).map(function (l) { return GR.walk(l.from, l.to, 'walk'); });
-    }))).then(function (got) {
+    var legs = [].concat.apply([], more.map(function (j) {
+      return j.legs.filter(function (l) { return l.type === 'walk' && !GR.walkNow(l.from, l.to, 'walk'); });
+    }));
+    Promise.all(legs.map(function (l) { return GR.walk(l.from, l.to, 'walk'); })).then(function (got) {
       if (!got.some(Boolean) || S.result !== r) return;
+      // Plan with the real walks, so that the place to change isn't chosen by a wrong guess at one.
+      var news = legs.filter(function (l, i) { return got[i] && learnWalk(l, got[i], r.extra) && Math.abs(got[i].m - l.m) > 60; });
+      if (news.length) { var again = MP.plan(net, r.from, r.to, r.extra); r.all = again.all; r.base = again.journeys; r.rewalked = true; }
       if (settle(r, true)) needTraffic();   // a longer walk than thought can miss a bus
       updateLiveLines();
     });
@@ -927,8 +933,9 @@
     // The options chosen can use routes whose traffic and timetable weren't in yet, so once those arrive
     // it's done again: soon after the search only, and at most six times in all.
     var known = Object.keys(GR._traffic).filter(function (k) { return GR._traffic[k].sec; }).length;
-    if (walksIn) {   // only if a real walk makes one of the options shown miss a bus
-      walksIn = r.settled && r.journeys.some(function (j, i) { var w = timed(j), was = r.arrives[i]; return was != null && (!w || w.arrive > was + 2); });
+    if (walksIn) {   // only if a real walk is much longer or shorter than thought, or makes one of the options miss a bus
+      walksIn = r.settled && (r.rewalked || r.journeys.some(function (j, i) { var w = timed(j), was = r.arrives[i]; return was != null && (!w || w.arrive > was + 2); }));
+      r.rewalked = false;
       if (!walksIn) return false;
     }
     if (r.settled && (known === r.settledWith && !walksIn || r.settled >= 6 || Date.now() - r.settledAt > 6000)) return false;
@@ -1457,6 +1464,8 @@
     return nextBuses(first).moving && legRange(first).board > 0 ? t('leave.miss', { route: first.routeId }) : '';
   }
 
+  // Would this way leave you at a change after its last bus of the day? By the timetable, so false if that isn't in.
+  function stranded(j, x) { return !x.complete && x.why === 'none' && !!stepsOf(j)[x.stop].over; }
   // At the top of the directions: when to leave, and the other buses you could take instead.
   function leaveCard(j) {
     if (j.direct || noTimes()) return null;
@@ -1465,7 +1474,7 @@
     if (over) return h('div', { class: 'leave-card over' }, icon('schedule'), h('div', { class: 'leave-main' },
       h('div', { class: 'leave-big', text: t('leave.notToday') }), h('div', { class: 'leave-sub', text: t('leave.over', { route: over }) })));
     if (!w) return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' }, h('div', { class: 'leave-sub', text: missText(j) || t(stepsOf(j).filter(function (s) { return s.type === 'bus'; })[0].notLeft ? 'leave.firstNotLeft' : 'leave.nothing') })));
-    var change = changeText(j, w), others = ways.filter(function (x) { return x !== w; }).slice(0, 3);
+    var change = changeText(j, w), others = ways.filter(function (x) { return x !== w && !stranded(j, x); }).slice(0, 3);
     return h('div', { class: 'leave-card' }, icon('schedule'), h('div', { class: 'leave-main' },
       h('div', { class: 'leave-big', text: w.leave < 1 ? t('leave.now') : t('leave.at', { time: clock(w.leave) }) }),
       h('div', { class: 'leave-sub', text: w.complete ? t('leave.sub', { time: clock(w.arrive), total: mins(w.arrive - w.leave) }) : t('leave.subCatch', { route: firstBusLeg(j).routeId, time: clock(w.boards[j.legs.indexOf(firstBusLeg(j))].at) }) }),
