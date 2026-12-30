@@ -1226,15 +1226,18 @@
       return t(leg.type === 'tuk' ? 'strip.tuk' : 'strip.walk', { dist: fmtDist(legWalk(leg).m) });
     }).join(', ');
   }
-  function routeStrip(j) {
-    var parts = stripLegs(j).map(function (leg) {
+  // way = its timing now: a change that could be missed is marked where it comes.
+  function routeStrip(j, way) {
+    var tights = way && way.complete ? way.tights : [];
+    var parts = [].concat.apply([], stripLegs(j).map(function (leg) {
       if (leg.type !== 'bus') return h('span', { class: 'strip-' + leg.type });
       var r = net.routes[leg.routeId];
-      return h('span', {
+      var bus = h('span', {
         class: 'strip-bus',
         style: 'flex-grow:' + Math.max(1, leg.m / 1000).toFixed(2) + ';--c:' + r.color + ';color:' + textOn(r.color)
       }, h('span', { class: 'lbl', text: r.id }));
-    });
+      return tights.indexOf(j.legs.indexOf(leg)) >= 0 ? [icon('warning', 'strip-tight'), bus] : bus;
+    }));
     return h('div', { class: 'strip' + (j.direct ? ' direct' : ''), role: 'img', 'aria-label': stripLabel(j) },
       h('span', { class: 'strip-end from' }), parts, h('span', { class: 'strip-end to' }));
   }
@@ -1380,7 +1383,8 @@
     });
   }
   // By the timetable a change needs more to spare before it's safe.
-  function waysFor(j) { return !j || j.direct || noTimes() ? [] : window.Timing.plan(stepsOf(j), fromTimetable() ? { tight: 6 } : null); }
+  function spare() { return fromTimetable() ? { tight: [4, 0.1, 8] } : null; }
+  function waysFor(j) { return !j || j.direct || noTimes() ? [] : window.Timing.plan(stepsOf(j), spare()); }
   // The way shown: around the bus you picked if you can still catch it, else the best.
   function wayFor(j, ways) {
     ways = ways || waysFor(j);
@@ -1444,6 +1448,28 @@
     var first = firstBusLeg(j);
     return t('leave.catch', { leave: leave, route: first.routeId, time: clock(w.boards[j.legs.indexOf(first)].at) });
   }
+  // A change you could miss: where, what missing it means, and (in the open trip) a safer time to leave.
+  function tightNote(j, w, ways) {
+    if (!w || !w.complete || !w.tight) return null;
+    var n = w.tightAt, stop = stopName(j.legs[n].board), wait = whole(mins(w.waits[n]));
+    var head = w.tights.length > 1 ? t('tight.two', { a: stop, b: stopName(j.legs[w.tights[1]].board) })
+      : t(w.waits[n] < window.Timing.DEFAULTS.veryTight ? 'tight.very' : 'leave.tight', { stop: stop, wait: wait });
+    var safer = (ways || []).filter(function (x) { return x.complete && !x.tight && x.leave < w.leave - 1; }).sort(function (a, b) { return b.leave - a.leave; })[0];
+    return { head: head, missed: ifMissed(j, w), safer: safer ? t(safer.leave < 1 ? 'tight.saferNow' : 'tight.safer', { time: clock(safer.leave) }) : '' };
+  }
+  function whole(s) { return s.replace(/ /g, '\u00a0'); }   // "1 min" stays on one line
+  function ifMissed(j, w) {
+    var steps = stepsOf(j), n = w.tightAt, s = steps[n], route = j.legs[n].routeId;
+    var next = s.buses.filter(function (b) { return b.eta > w.boards[n].at + 0.5; })[0];
+    if (!next) return s.over ? t('tight.last', { route: route }) : '';
+    var r = window.Timing.onward(steps, n, next.eta + (next.ride != null ? next.ride : s.ride), spare());
+    if (r.complete) return t('tight.missed', { time: clock(r.arrive), late: whole(mins(Math.max(1, r.arrive - w.arrive))) });
+    return r.why === 'none' && steps[r.stop].over ? t('tight.lost', { route: j.legs[r.stop].routeId }) : t('tight.next', { route: route, time: clock(next.eta) });
+  }
+  function tightBox(x, withSafer) {
+    return x && h('div', { class: 'tight' }, icon('warning'), h('div', { class: 'tight-text' },
+      h('div', { class: 'tight-head', text: x.head }), x.missed ? h('div', { text: x.missed }) : null, withSafer && x.safer ? h('div', { text: x.safer }) : null));
+  }
   // The change it turns on: how long you'd wait there, or why that can't be said yet.
   function changeText(j, w) {
     if (!j.transfers) return '';
@@ -1452,7 +1478,6 @@
       if (soonest > w.reach + 2) return t('leave.notBefore', { route: next.routeId, time: clock(soonest) });
       return t(gap ? 'leave.openGap' : 'leave.open', { route: next.routeId, gap: gap && mins(gap) });
     }
-    if (w.tight) return t('leave.tight', { stop: stopName(j.legs[w.tightAt].board), wait: mins(w.waits[w.tightAt]) });
     if (j.transfers === 1) return t('leave.wait', { stop: stopName(j.legs[w.waits.length - 1].board), wait: mins(w.wait) });
     return t('leave.waits', { wait: mins(w.wait) });
   }
@@ -1479,7 +1504,7 @@
       h('div', { class: 'leave-big', text: w.leave < 1 ? t('leave.now') : t('leave.at', { time: clock(w.leave) }) }),
       h('div', { class: 'leave-sub', text: w.complete ? t('leave.sub', { time: clock(w.arrive), total: mins(w.arrive - w.leave) }) : t('leave.subCatch', { route: firstBusLeg(j).routeId, time: clock(w.boards[j.legs.indexOf(firstBusLeg(j))].at) }) }),
       w.rush ? h('div', { class: 'leave-warn', text: t('leave.rush') }) : null,
-      change ? h('div', { class: w.tight || !w.complete ? 'leave-warn' : 'leave-sub', text: change }) : null,
+      w.tight && w.complete ? tightBox(tightNote(j, w, ways), true) : change ? h('div', { class: !w.complete ? 'leave-warn' : 'leave-sub', text: change }) : null,
       others.length ? h('div', { class: 'leave-others' }, h('span', { text: t('leave.others') }), others.map(function (x) {
         return h('button', { class: 'chip-btn', type: 'button', onClick: function () { S.follow = x.firstId; renderPanel(); refreshMap({ keepView: true }); } },
           t(x.complete ? 'leave.other' : 'leave.otherOpen', { leave: x.leave < 1 ? t('leave.nowShort') : clock(x.leave), time: x.complete ? clock(x.arrive) : '' }));
@@ -1611,6 +1636,8 @@
       var over = first ? overBy(j) : '';
       var leave = way && !over ? leaveText(j, way) : '', change = over ? t('leave.over', { route: over }) : way ? changeText(j, way) : missText(j);
       if (over) lv = null;
+      var tight = over ? null : tightNote(j, way);
+      if (tight) change = [tight.head, tight.missed].filter(Boolean).join('. ');
       // The first bus has its own live line; later ones are only mentioned when nothing is coming.
       var later = j.legs.filter(function (l) { return l.type === 'bus' && l !== first && legTracked(l) === false; })
         .map(function (l) { return l.routeId; }).filter(function (id, k, a) { return a.indexOf(id) === k; });
@@ -1628,9 +1655,9 @@
       },
         tags[i] ? h('div', { class: 'opt-tags', text: tags[i].join(' · ') }) : null,
         facts(j),
-        routeStrip(j),
+        routeStrip(j, over ? null : way),
         leave ? h('div', { class: 'opt-leave' }, icon('schedule'), h('span', { text: leave })) : null,
-        change ? h('div', { class: 'opt-change' + (!way || way.tight || !way.complete ? ' warn' : ''), text: change }) : null,
+        tight ? tightBox(tight) : change ? h('div', { class: 'opt-change' + (!way || !way.complete ? ' warn' : ''), text: change }) : null,
         first ? h('div', { class: 'opt-board', text: t('results.boardAt', { stop: stopName(first.board) }) }) : null,
         lv ? liveLine(lv, null, i === S.sel) : null,
         laterText ? liveLine({ cls: 'none', text: laterText }) : null);
@@ -1670,7 +1697,7 @@
       backBtn(t('detail.back'), function () { S.view = 'results'; renderPanel(); refreshMap(); }),
       h('div', { class: 'dh-text' }, facts(j)),
       h('div', { class: 'dh-actions' }, saveButton(j)),
-      routeStrip(j)));
+      routeStrip(j, detailTimes(j).way)));
     append(body, meCard(j));
     var firstBus = firstBusLeg(j), timed = detailTimes(j), way = timed.way, over = timed.riding ? '' : overBy(j);
     if (firstBus) append(body, liveNote());
@@ -1721,6 +1748,7 @@
         : !way && stopAt === idx ? { cls: 'none', text: t('leave.over', { route: over }) } : legLive(leg, wantAt(idx), way && way.boards[idx], stuck);
       var bt = way && way.boards[idx], when = !bt ? '' : ride ? t('time.getOff', { time: clock(bt.off) })
         : bt.ready != null ? t('time.change', { time: clock(bt.at), wait: mins(bt.at - bt.ready) }) : t('time.bus', { time: clock(bt.at) });
+      var tightHere = !ride && way && way.complete && !!way.tights && way.tights.indexOf(idx) >= 0;
       var n = leg.stopIds.length - 1, mids = leg.stopIds.slice(1, -1), listId = 'mid-' + key;
       var rideText = t('detail.ride', { stops: t('stops', { n: n }), dist: fmtDist(leg.m) });
       // "towards Kadawatha": the bus's direction, so it doesn't read as where the bus is now.
@@ -1744,13 +1772,13 @@
       var line = h('span', { class: 'tl-line' }, badge(leg.routeId, { lg: true, bus: true }), h('span', { class: 'towards', text: towards }));
       seg('bus', leg.color, [
         !ls ? h('div', { class: 'line-plain' }, line,
-          when ? h('span', { class: 'bus-when', text: when }) : null,
+          when ? h('span', { class: 'bus-when' + (tightHere ? ' warn' : '') }, tightHere ? icon('warning') : null, when) : null,
           when ? liveLine({ cls: 'none', text: t('live.timetable.bus') }) : null) : h('button', {
           class: 'line-btn', type: 'button', 'aria-label': t('detail.lineAria', { route: leg.routeId, to: leg.loop ? t('route.circular') : legTo(leg), live: ls.text }),
           onClick: function () { track('bus-list-opened', { route: leg.routeId }); S.depLeg = idx; renderPanel(); body.scrollTop = 0; }
         },
           line,
-          when ? h('span', { class: 'bus-when', text: when }) : null,
+          when ? h('span', { class: 'bus-when' + (tightHere ? ' warn' : '') }, tightHere ? icon('warning') : null, when) : null,
           liveLine(ls, icon('chevron_right'), ride ? true : leg === firstBus && !riding)),
         ride ? h('button', {
           class: 'text-btn not-on', type: 'button',

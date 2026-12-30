@@ -15,7 +15,9 @@
     early: [1.2, 0.13, 5],   // 1.2 min + 13% of the minutes it's away, up to 5. Against real buses you'd miss about
                              // 1 in 10 by leaving then; with 2 min always, up to 3 in 10
     change: 1,        // at a change, a bus due sooner than this after you arrive isn't counted on
-    tight: 3,         // a change with less than this to spare is called tight
+    tight: [2.5, 0.1, 5.5],  // a change with less than this to spare is called tight: 2.5 min + a tenth of the minutes
+                             // until it, up to 5.5. By real buses (29 Dec 2026) you'd miss at least 1 in 5 of those
+    veryTight: 2,            // and with less than this, about 4 in 10
     boardWithin: 270  // how far ahead a bus can be timed at your stop (Panadura to Makumbura takes three hours)
   };
 
@@ -24,7 +26,7 @@
   function ride(s, b) { return b.ride != null ? b.ride : s.ride; }
 
   function follow(steps, from, t, o) {
-    var r = { waits: [], boards: [], wait: 0, complete: true, tight: false };
+    var r = { waits: [], boards: [], wait: 0, complete: true, tight: false, tights: [] };
     for (var n = from; n < steps.length; n++) {
       var s = steps[n];
       if (s.type === 'move') { t += s.min; r.boards[n] = null; continue; }
@@ -36,7 +38,7 @@
       }
       var w = next.eta - t;
       r.waits[n] = w; r.wait += w;
-      if (w < o.tight) { r.tight = true; r.tightAt = r.tightAt == null ? n : r.tightAt; }
+      if (w < Math.min(o.tight[2], o.tight[0] + o.tight[1] * next.eta)) { r.tight = true; r.tights.push(n); r.tightAt = r.tights[0]; }
       r.boards[n] = { id: next.id, at: next.eta, off: next.eta + ride(s, next), ready: t, bus: next };
       t = next.eta + ride(s, next);
     }
