@@ -8,7 +8,7 @@
  * One more change has to get you there CLEARLY_SOONER than a trip with fewer. The list isn't filled up with
  * trips that get you there MUCH_LATER.
  * Those keep to EXTRA_WALK more walking than the least. The best with a longer walk is added when it gets
- * you there WALK_SOONER than all of them (Wellawatta to Alfred Place: 840 m of walking saves an hour).
+ * you there WALK_SOONER than all of them, or with fewer changes and no later (Wellawatta to Alfred Place: 840 m of walking saves an hour).
  *
  * `how` says how each option does right now:
  *   timed(j)  its best way, { arrive, wait } in minutes from now, or null if it can't all be timed
@@ -101,9 +101,9 @@
     add(live[0]);
     add(live.filter(function (x) { return x.w; }).sort(function (a, b) { return arrive(a) - arrive(b); })[0]);
     add(live.filter(function (x) { return sameRoutes(x.j, walkBest); })[0]);
-    var soonest = least(live.concat({}), arrive);
+    var soonest = least(live.concat({}), arrive), simplest = live.length ? least(live, function (x) { return x.j.transfers; }) : 0;
     var far = worthChanging(once(few.filter(function (j) { return j.off > off + EXTRA_WALK; })).map(function (j) { return { j: j, w: how.timed(j), at: how.rate(j) }; })
-      .filter(function (x) { return x.w && !how.over(x.j) && arrive(x) <= soonest - WALK_SOONER; }))
+      .filter(function (x) { return x.w && !how.over(x.j) && (arrive(x) <= soonest - WALK_SOONER || simplest > x.j.transfers && arrive(x) <= soonest); }))
       .sort(function (a, b) { return a.at - b.at; }).slice(0, 5)
       .map(function (x) { var j = bestChanges(net, x.j, how); return { j: j, w: how.timed(j), at: how.rate(j) }; })
       .sort(function (a, b) { return a.at - b.at; })[0];
