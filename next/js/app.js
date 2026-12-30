@@ -925,13 +925,18 @@
   function settle(r, walksIn) {
     if (S.result !== r || S.view !== 'results' || noTimes()) return false;
     // The options chosen can use routes whose traffic and timetable weren't in yet, so once those arrive
-    // it's done again: soon after the search only, and at most four times in all.
+    // it's done again: soon after the search only, and at most six times in all.
     var known = Object.keys(GR._traffic).filter(function (k) { return GR._traffic[k].sec; }).length;
-    if (r.settled && (known === r.settledWith && !walksIn || r.settled >= 4 || Date.now() - r.settledAt > 6000)) return false;
+    if (walksIn) {   // only if a real walk makes one of the options shown miss a bus
+      walksIn = r.settled && r.journeys.some(function (j, i) { var w = timed(j), was = r.arrives[i]; return was != null && (!w || w.arrive > was + 2); });
+      if (!walksIn) return false;
+    }
+    if (r.settled && (known === r.settledWith && !walksIn || r.settled >= 6 || Date.now() - r.settledAt > 6000)) return false;
     r.settled = (r.settled || 0) + 1;
     r.settledWith = known;
     r.settledAt = r.settledAt || Date.now();
     addAlternatives(r); orderOptions(r);
+    r.arrives = r.journeys.map(function (j) { var w = timed(j); return w ? w.arrive : null; });
     S.sel = S.order.length ? S.order[0] : -1;
     refreshMap({ keepView: true });
     return true;
