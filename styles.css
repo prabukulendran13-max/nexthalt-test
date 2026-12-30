@@ -864,3 +864,6 @@ body, .st-time, .th-r2, .th-later, .st-others, .more-ways, .menu-item, .menu-lan
 .later-row { display: flex; gap: 12px; align-items: baseline; width: 100%; min-height: 44px; padding: 6px 0; background: none; border: 0; border-top: 1px solid var(--line); font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .later-row span { color: var(--slate); min-width: 64px; }
 .th-day { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* a file that didn't arrive */
+#no-files { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 99; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; background: #fff; border-radius: 16px; box-shadow: 0 6px 24px rgba(30, 38, 51, .28); font-size: 16px; }

@@ -1094,6 +1094,18 @@
   }
 
   // Said once above the list when it isn't for the moment you asked for, or that day's buses aren't settled yet.
+  // A road closed at that hour where a trip gets on: said once, on the list and on the trip.
+  function noticeAt(key, i, ms) {
+    return (window.METRO_DATA.notices || []).filter(function (n) { return n.keys.indexOf(key) >= 0 && i <= n.board && ms >= n.from && ms < n.to; })[0] || null;
+  }
+  function noticeCard(n) {
+    return n ? h('div', { class: 'live-note' }, icon('info'), h('div', null, h('span', { text: n[I.lang] || n.en }), ' ', h('a', { href: n.url, target: '_blank', rel: 'noopener' }, t('note.source')))) : null;
+  }
+  function tripNotice(trips) {
+    var base = S.result.when ? S.result.when.day : TT.dayStart(Date.now()), found = null;
+    trips.forEach(function (o) { o.legs.forEach(function (l) { if (l.type === 'bus' && !found && l.dep != null) found = noticeAt(l.patternKey, l.i, base + l.dep * 60000); }); });
+    return noticeCard(found);
+  }
   function whenNotes(r) {
     var out = [], w = r.when, a = r.asked, first = r.all.filter(function (o) { return o.kind === 'bus' && !o.extra; })[0];
     if (first && r.ahead > 0) first.routes.forEach(function (id) {
@@ -1505,7 +1517,8 @@
   function liveNote() {
     var r = S.result;
     if (!r) return null;
-    var ago = Date.now() - (live.lastGood || 0);
+    var ago = Date.now() - (live.lastGood || 0), off = live.clock && live.clock.runs ? Math.abs(live.clock.gap) : 0;
+    if (off > 120000) return h('div', { class: 'live-note' }, icon('schedule'), t('note.clock', { time: whole(mins(off / 60000)) }));
     if (!r.when && !r.usual && live.reading && ago > 60000 && !live.off) return h('div', { class: 'live-note' }, icon('schedule'), t('note.checking'));
     if (!r.when && !r.blind && ago > 90000) return h('div', { class: 'live-note' }, icon('cloud_off'), t('note.lost', { time: whole(mins(ago / 60000)) }));
     if (!r.blind && !r.usual) return null;
@@ -1642,7 +1655,7 @@
       whenButton(r.when)));
     append(body, whenNotes(r));
     if (!bus.some(function (o) { return !o.direct; })) append(body, deadNote(r));
-    append(body, list.length ? liveNote() : null);
+    append(body, [list.length ? liveNote() : null, tripNotice(bus.concat(tuk).filter(function (o) { return !o.direct && !o.gone; }))]);
     if (r.stroll) append(body, h('div', { class: 'live-note' }, icon('directions_walk'), t('note.stroll', { time: mins(r.stroll) })));
     append(body, bus.map(card));
     var one = bus.filter(function (o) { return !o.direct; });
@@ -1691,7 +1704,7 @@
     live.highlight = o.direct ? null : followedBus(o);
     highlightBus();
     if (S.depLeg != null && o.legs[S.depLeg]) return renderDepartures(o, S.depLeg);
-    append(body, [headOf(o), liveNote(), S.result.loose ? h('div', { class: 'live-note' }, icon('info'), t('note.loose')) : null, meCard(o), steps(o), hintOf(o), lastBack(o), h('div', { class: 'spacer' }), tripBar(o)]);
+    append(body, [headOf(o), liveNote(), S.result.loose ? h('div', { class: 'live-note' }, icon('info'), t('note.loose')) : null, tripNotice([o]), meCard(o), steps(o), hintOf(o), lastBack(o), h('div', { class: 'spacer' }), tripBar(o)]);
   }
 
   // When to go, when you'd arrive, what it costs, and one later (or sooner) choice.

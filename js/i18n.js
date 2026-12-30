@@ -14,6 +14,8 @@
   var D = {};
 
   D.en = {
+    "note.clock": "This phone's clock is {time} off, so timetable times here are off by as much.",
+    "note.source": "Source",
     "route.ended": "Not on Lanka Metro's timetable since {date}",
     "home.stopTimes": "Bus times at {stop}",
     "note.few": "Lanka Metro lists only {n} {route} buses for {day}, against {m} today. More may be added.",
@@ -411,6 +413,8 @@
   };
 
   D.si = {
+    "note.clock": "මෙම දුරකථනයේ ඔරලෝසුව {time}ක් වැරදියි, එබැවින් මෙහි කාලසටහන් වේලාවන්ද එපමණින් වැරදි වේ.",
+    "note.source": "මූලාශ්‍රය",
     "route.ended": "{date} සිට ලංකා මෙට්‍රෝ කාලසටහනේ නැත",
     "home.stopTimes": "{stop} හි බස් වේලාවන්",
     "note.few": "{day} සඳහා ලංකා මෙට්‍රෝ {route} බස් {n}ක් පමණක් ලැයිස්තුගත කර ඇත, අද {m}කි. තවත් එක් විය හැක.",
@@ -817,6 +821,8 @@
   };
 
   D.ta = {
+    "note.clock": "இந்தத் தொலைபேசியின் கடிகாரம் {time} தவறாக உள்ளது; எனவே அட்டவணை நேரங்களும் அந்த அளவு தவறாக இருக்கும்.",
+    "note.source": "மூலம்",
     "route.ended": "{date} முதல் லங்கா மெட்ரோ அட்டவணையில் இல்லை",
     "home.stopTimes": "{stop} இல் பேருந்து நேரங்கள்",
     "note.few": "{day}: லங்கா மெட்ரோ {route} பேருந்துகள் {n} மட்டுமே பட்டியலிட்டுள்ளது, இன்று {m}. மேலும் சேரலாம்.",
