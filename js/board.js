@@ -118,7 +118,12 @@
       if (bus.due != null && i === 0) return Math.max(1, bus.t[0] - (bus.due - 1));
       return Math.max(2, Math.min(TOP - 2, 1.87 * Math.sqrt(over(bus, i, ahead)) - 1.25 + anyMinute(bus, i, ahead)));
     }
-    return { build: build, miss: miss, safe: safe, need: need };
+    // How far out a bus's time at a stop may be, on the late side: it grows with the minutes it still has to run.
+    function spread(bus, i, now) {
+      var r = N.range, L = bus.live ? (bus.timed ? r.live : r.usual) : (bus.timed ? r.notLeftLive : r.notLeftUsual);
+      return Math.max(1, wide(L.late, bus.t[i] - (bus.live ? now : bus.t[0])) / 1.2816);
+    }
+    return { build: build, spread: spread, miss: miss, safe: safe, need: need };
   }
 
   var api = { make: make };

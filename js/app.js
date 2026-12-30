@@ -1461,6 +1461,12 @@
   // Where a time comes from, in a word, the same word everywhere: a bus we can see on the road, today's timetable, or a usual day's.
   function source(from) { return h('span', { class: 'src ' + (from === 'live' ? 'ok' : 'none') }, from === 'live' ? liveDot() : icon('schedule'), t('word.' + from)); }
 
+  // Against the time you had to be there by: only just in time, or, once you're on your way, too late.
+  function dueText(o) {
+    var due = S.result.due;
+    if (due != null) return o.arrive > due ? t('by.late', { n: whole(mins(o.arrive - due)), time: clockNow(due) }) : '';
+    return o.close != null ? t(o.close < 1 ? 'by.none' : 'by.close', { n: whole(mins(o.close)) }) : '';
+  }
   // Why a bus may not come: it stands still, it's the day's last, nobody has confirmed it, or it should have been seen by now.
   function mayNot(r, route, dep) {
     var why = r.why || (S.result.ahead > 0 ? 'loose' : 'unseen');
@@ -1606,6 +1612,7 @@
     if (o.doubt) return { warn: true, text: doubtText(o) };
     if (o.last && !(tight && tight.risk.last)) return { warn: true, text: t(dayKey('warn.last')) };
     if (tight) return { warn: true, text: riskText(tight) };
+    if (dueText(o)) return { warn: true, text: dueText(o) };
     if (o.moved) return { warn: true, text: movedText(o) };
     var text = t('opt.first', { route: f.routeId, stop: stopName(f.board), when: soon(f.dep) });
     if (o.next.length) text += t('opt.then', { times: o.next.map(clock).join(', ') });
@@ -1712,6 +1719,7 @@
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
       o.doubt && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: doubtText(o) })) : null,
       o.last && !(o.doubt && o.doubt.last) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t(dayKey('warn.last'))) : null,
+      !o.gone && !o.done && dueText(o) ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: dueText(o) })) : null,
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),
         gone ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { onBus(o, gone); } }, t('go.onIt')) : null) : null,
       o.safer && !started ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, o.safer.id); } }, h('span', { text: t(ownStop(o) ? 'go.saferStop' : 'go.safer', { leave: clock(o.safer.leave) }) }), icon('chevron_right')) : null,

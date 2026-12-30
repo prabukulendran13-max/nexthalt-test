@@ -15,6 +15,9 @@
 
   D.en = {
     // trips: the list, the directions, warnings
+    "by.close": "Only {n} to spare, and buses can run late.",
+    "by.none": "No time to spare, and buses can run late.",
+    "by.late": "That's {n} after {time}.",
     "ride.past": "You've passed {stop}. Get off at the next stop",
     "ride.fromHere": "Find the way from here",
     "warn.final": "The {time} {route} is the last of the day, and the last one doesn't always run.",
@@ -388,6 +391,9 @@
 
   D.si = {
     // trips: the list, the directions, warnings
+    "by.close": "ඉතිරි වන්නේ {n}ක් පමණි, බස් ප්‍රමාද විය හැක.",
+    "by.none": "ඉතිරි කාලයක් නැත, බස් ප්‍රමාද විය හැක.",
+    "by.late": "එය {time} ට {n}කට පසුවයි.",
     "ride.past": "ඔබ {stop} පසු කර ඇත. ඊළඟ නැවතුමෙන් බසින්න",
     "ride.fromHere": "මෙතැන් සිට මග සොයන්න",
     "warn.final": "{time} {route} දවසේ අවසන් බසයයි. අවසන් බසය සැමවිටම ධාවනය නොවේ.",
@@ -770,6 +776,9 @@
 
   D.ta = {
     // trips: the list, the directions, warnings
+    "by.close": "{n} மட்டுமே மீதம் உள்ளது; பேருந்துகள் தாமதமாகலாம்.",
+    "by.none": "மீதி நேரம் இல்லை; பேருந்துகள் தாமதமாகலாம்.",
+    "by.late": "அது {time}க்கு {n} பின்.",
     "ride.past": "{stop} ஐத் தாண்டிவிட்டீர்கள். அடுத்த நிறுத்தத்தில் இறங்குங்கள்",
     "ride.fromHere": "இங்கிருந்து வழியைக் காண்க",
     "warn.final": "{time} {route} அன்றைய கடைசிப் பேருந்து. கடைசிப் பேருந்து எப்போதும் இயங்குவதில்லை.",
