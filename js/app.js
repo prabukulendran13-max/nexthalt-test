@@ -1506,6 +1506,7 @@
   function pick(o, id) {
     o.pick = id ? { id: id } : null;
     if (!id) o.first = null;
+    o.moved = null;                                                 // your choice now, not something that happened to your bus
     refreshView(); refreshMap({ keepView: true }); body.scrollTop = 0;
   }
   function refreshView() { retime(); renderPanel(); }

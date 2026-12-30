@@ -300,7 +300,7 @@
       var low = list.slice().sort(function (a, b) { return a.cost - b.cost; })[0];
       x = mine && (setOff != null || o.pick || mine.cost <= low.cost + R.w.stay) ? mine : low;
       if (mine && x !== mine) keep.moved = null;
-      if (!mine && !o.gone) {
+      if (!mine && !o.gone && want) {                               // (no bus wanted: you asked for the suggested one back)
         // Why it isn't the bus that was shown: it has passed, you can't get there in time, or it never came.
         var why = coming ? 'late' : bus || o.source === 'live' ? 'gone' : 'noshow';
         keep.moved = { why: why, route: o.routes[0], dep: o.dep, bus: o.first };
