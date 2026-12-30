@@ -916,14 +916,16 @@
     }))).then(function (got) { if (got.some(Boolean) && S.result === r) updateLiveLines(); });
   }
   function orderOptions(r) { S.order = window.Choose.order(r, how(), journeyOff); S.orderOf = r; }
-  // Once buses and traffic are in for a new search, choose and order the options again, one time only:
-  // after that the list doesn't move under you.
-  function settle(r, news) {
+  // Once buses and traffic are in for a new search, choose and order the options again. After
+  // that the list doesn't move under you.
+  function settle(r) {
     if (S.result !== r || S.view !== 'results' || noTimes()) return false;
     // The options chosen can use routes whose traffic and timetable weren't in yet, so once those arrive
-    // it's done again: soon after the search only, and at most three times in all.
-    if (r.settled && (!news || r.settled >= 3 || Date.now() - r.settledAt > 6000)) return false;
+    // it's done again: soon after the search only, and at most four times in all.
+    var known = Object.keys(GR._traffic).filter(function (k) { return GR._traffic[k].sec; }).length;
+    if (r.settled && (known === r.settledWith || r.settled >= 4 || Date.now() - r.settledAt > 6000)) return false;
     r.settled = (r.settled || 0) + 1;
+    r.settledWith = known;
     r.settledAt = r.settledAt || Date.now();
     addAlternatives(r); orderOptions(r);
     S.sel = S.order.length ? S.order[0] : -1;
@@ -1315,7 +1317,8 @@
     while (h > d[i][0]) i++;
     return d[i - 1][1] + (d[i][1] - d[i - 1][1]) * (h - d[i - 1][0]) / (d[i][0] - d[i - 1][0]);
   }
-  var ROUTE_KMH = { CM01: 19.2, CM02: 20.9, CM03: 24.3, CM04: 22.6, CM05: 21.9, CM08: 24.9 }, ANY_KMH = 21;   // without traffic
+  // Until a route's traffic is in: between its speeds on the afternoon of 30 Dec and the evening of 29 Dec 2026.
+  var ROUTE_KMH = { CM01: 14.6, CM02: 14.1, CM03: 15.9, CM04: 17.2, CM05: 16.4, CM08: 17.5, CM09: 16.6, SPR1: 21 }, ANY_KMH = 16;
 
   function busMins(routeId, dir, from, to) {
     var g = dirGeom(routeId, dir), sec = GR.driveSecs(routeId + ':' + dir, from, to);
@@ -1396,7 +1399,7 @@
     if (js.length) window.METRO_DATA.routes.forEach(function (x) { jobs.push(TT.load(x)); });
     var had = js.some(function (j) { return j && trafficPending(j); });
     Promise.all(jobs).then(function (got) {
-      if (settle(r, got.some(Boolean))) { updateLiveLines(); needTraffic(); }   // the new options may use other routes
+      if (settle(r)) { updateLiveLines(); needTraffic(); }   // the new options may use other routes
       else if (had || got.some(Boolean)) updateLiveLines();
     });
   }
