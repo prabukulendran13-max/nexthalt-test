@@ -131,6 +131,12 @@
     function later(r, t) { return r.last ? LOST : r.arrive - t.arrive; }
     function missing(r) { return 1 - (1 - r.p) / (1 - (r.ghost || 0)); }
     function worry(r, t, on) { var p = missing(r), l = later(r, t); return l >= 5 && p >= 0.05 && p * l >= (on ? CALM : WORRY); }
+    // A change is tight when it's short and missing it hurts: under 10 minutes with 10 or more to lose, or under 15 with the odds
+    // against you (20 for the last bus). Of 755 changes on 30 Dec 2026 those were missed 1 time in 4; the longer ones 1 in 50, whatever the sums say.
+    function tight(r, t, on) {
+      var l = later(r, t), more = on ? 2 : 0;
+      return r.slack < 10 + more && l >= 10 - more || r.slack < (r.last ? 20 : 15) + more && worry(r, t, on);
+    }
     function unseen(r, t, on) { return later(r, t) >= 5 && r.ghost >= (on ? 0.12 : 0.18); }
 
     function view(R, x, from, to, kind, was, setOff) {
@@ -157,7 +163,7 @@
       // Which changes could be missed, and what that would mean.
       t.risks.forEach(function (k) {
         var leg = legs[k.leg], b = buses.indexOf(leg), before = sameBuses(b) && old[b].risk;
-        leg.risk = { p: k.p, tight: worry(k, t, before && before.tight), unseen: unseen(k, t, before && before.unseen), last: k.last, arrive: k.arrive != null ? Math.round(k.arrive) : null, next: k.next ? { route: k.next.route, dep: Math.floor(k.next.t) } : null };
+        leg.risk = { p: k.p, tight: tight(k, t, before && before.tight), unseen: unseen(k, t, before && before.unseen), last: k.last, arrive: k.arrive != null ? Math.round(k.arrive) : null, next: k.next ? { route: k.next.route, dep: Math.floor(k.next.t) } : null };
       });
       var st = t.start, doubt = null, held = was && was.doubt && sameBuses(0);
       if (st && setOff == null && (unseen(st, t, held && was.doubt.unseen) || worry(st, t, held && !was.doubt.unseen))) {
@@ -181,7 +187,7 @@
       function brief(a) { return { id: a.call.b.id, leave: Math.floor(a.leave), dep: Math.floor(a.call.t), arrive: Math.round(end(a)) }; }
       o.later = good.filter(function (a) { return a.call.t > x.call.t + 0.5; }).slice(0, 3).map(brief);
       if (o.legs.some(function (l) { return l.risk && l.risk.tight; })) {
-        var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return !t.risks.some(function (r) { return worry(r, t, true); }); });
+        var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return !t.risks.some(function (r) { return tight(r, t, true); }); });
         if (calm.length) o.safer = brief(calm[calm.length - 1]);
       }
       o.last = !!R.full && !R.trips.some(function (y) { return y.leave > x.leave + 0.5; });
