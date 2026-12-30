@@ -19,7 +19,7 @@
   <!-- Visitor counts and app actions (Umami: no cookies, nothing that identifies a person). Only counted on
        the live site, so local tests don't add to it; add the final web address here when the site moves. -->
   <script defer src="https://cloud.umami.is/script.js" data-website-id="00e4a288-ebc8-463e-aa2b-94426d8d7b85" data-domains="nexthalt.veriteresearch.org,veriteit.github.io"></script>
-  <link rel="stylesheet" href="styles.css?v=20261231031233">
+  <link rel="stylesheet" href="styles.css?v=20261231031408">
 </head>
 <body>
   <div id="app">
@@ -168,19 +168,20 @@
           <button class="icon-btn" type="button" data-close aria-label="Close" data-i18n-aria="common.close"><span class="ms">close</span></button>
         </div>
         <div class="modal-body">
-          <p>NextHalt tells you which Lanka Metro bus to take, when to be at the stop and where to change. <a href="https://www.veriteresearch.org/" target="_blank" rel="noopener">Verité Research</a> made it, not Lanka Metro. If Lanka Metro says something different, go with Lanka Metro.</p>
-          <h3>Live or Timetable?</h3>
-          <p>Live: we can see the bus, so its time comes from where it is now. Timetable: it hasn't set off yet, or isn't sending its position.</p>
-          <p>Half an hour ahead, a live time is out by about 3 minutes on average, and sometimes by a lot more. Check again before you walk to the stop.</p>
-          <h3>Changing bus</h3>
-          <p>We warn you when a change is short, and tell you when you'd arrive if you missed the second bus.</p>
-          <h3>Fares</h3>
-          <p>You pay again on every bus. For a tuk we count Rs 110 for the first km and Rs 90 for each km after that.</p>
-          <h3>Your location</h3>
-          <p>If you start from where you are, Google gets that spot to work out the walk, as it gets whatever you type in the search. While you're on a trip your phone checks where you are, and that stays on the phone. Close the page and it stops.</p>
-          <p>Home, Work and saved trips are kept on this phone only. We count visits and trips planned, without names or places.</p>
+          <p data-i18n="about.what">NextHalt tells you which Lanka Metro bus to take, when to be at the stop and where to change.</p>
+          <p data-i18n="about.official">Lanka Metro didn't make it. If Lanka Metro says something different, go with Lanka Metro.</p>
+          <h3 data-i18n="about.liveQ">Live or Expected?</h3>
+          <p data-i18n="about.live">Live: we can see the bus, so its time comes from where it is now. Expected: it hasn't set off yet, or we can't see it, so its time comes from the timetable and how long buses usually take.</p>
+          <p data-i18n="about.rough">Times are estimates. Half an hour ahead they are usually a few minutes out, and sometimes a lot more. Check again before you walk to the stop.</p>
+          <h3 data-i18n="about.changeQ">Changing bus</h3>
+          <p data-i18n="about.change">We warn you when a change is short, and tell you when you'd arrive if you missed the second bus.</p>
+          <h3 data-i18n="about.fareQ">Fares</h3>
+          <p data-i18n="about.fare">You pay again on every bus. For a tuk we count Rs 110 for the first km and Rs 90 for each km after that.</p>
+          <h3 data-i18n="about.placeQ">Your location</h3>
+          <p data-i18n="about.place">If you start from where you are, Google gets that spot to work out the walk, as it gets whatever you type in the search. While you're on a trip your phone checks where you are, and that stays on the phone. Close the page and it stops.</p>
+          <p data-i18n="about.kept">Home, Work and saved trips are kept on this phone only. We count visits and trips planned, without names or places.</p>
           <button id="about-feedback" class="chip-btn" type="button"><span data-i18n="menu.feedback">Tell us what's wrong</span></button>
-          <p class="fine">Routes, stops and fares are Lanka Metro's, read on <span data-asat>28 Dec 2026</span> (<a href="https://lankametro.lk/en/smartmetro" target="_blank" rel="noopener">its map</a>). CM06 isn't running. The Christmas Express, SPR1, is only for the season.</p>
+          <p class="fine"><span data-i18n="about.data">Routes, stops and fares are Lanka Metro's, read on</span> <span data-asat>28 Dec 2026</span> (<a href="https://lankametro.lk/en/smartmetro" target="_blank" rel="noopener" data-i18n="about.map">its map</a>). <span data-i18n="about.not">CM06 isn't running. The Christmas Express, SPR1, is only for the season.</span></p>
           <p class="credit" data-credit>Powered by <a href="https://veriteintelligence.veriteresearch.org/" target="_blank" rel="noopener"><strong>Verité Intelligence</strong></a></p>
         </div>
       </div>
@@ -202,19 +203,19 @@
       setTimeout(say, 15000);
     })();
   </script>
-  <script src="config.js?v=20261231031233"></script>
-  <script src="js/i18n.js?v=20261231031233"></script>
-  <script src="js/data.js?v=20261231031233"></script>
-  <script src="js/tables.js?v=20261231031233"></script>
-  <script src="js/geo.js?v=20261231031233"></script>
-  <script src="js/account.js?v=20261231031233"></script>
-  <script src="js/livefeed.js?v=20261231031233"></script>
-  <script src="js/groutes.js?v=20261231031233"></script>
-  <script src="js/timetable.js?v=20261231031233"></script>
-  <script src="js/predict.js?v=20261231031233"></script>
-  <script src="js/engine.js?v=20261231031233"></script>
-  <script src="js/board.js?v=20261231031233"></script>
-  <script src="js/trips.js?v=20261231031233"></script>
-  <script src="js/app.js?v=20261231031233"></script>
+  <script src="config.js?v=20261231031408"></script>
+  <script src="js/i18n.js?v=20261231031408"></script>
+  <script src="js/data.js?v=20261231031408"></script>
+  <script src="js/tables.js?v=20261231031408"></script>
+  <script src="js/geo.js?v=20261231031408"></script>
+  <script src="js/account.js?v=20261231031408"></script>
+  <script src="js/livefeed.js?v=20261231031408"></script>
+  <script src="js/groutes.js?v=20261231031408"></script>
+  <script src="js/timetable.js?v=20261231031408"></script>
+  <script src="js/predict.js?v=20261231031408"></script>
+  <script src="js/engine.js?v=20261231031408"></script>
+  <script src="js/board.js?v=20261231031408"></script>
+  <script src="js/trips.js?v=20261231031408"></script>
+  <script src="js/app.js?v=20261231031408"></script>
 </body>
 </html>
