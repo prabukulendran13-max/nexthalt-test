@@ -17,6 +17,7 @@
     function wide(L, m) { return Math.sqrt(L[0] * L[0] + L[1] * L[1] * Math.max(0, m)); }
 
     /* x: { now, day (both ms), starts: { key: [{ t (ms), plate }] }, traffic: { key: [seconds per equal section] },
+     *      usual: { key: true } for lines whose departure times are a usual day's, not today's,
      *      live: [{ reg, key, along, atStart, t (ms, when it was there), still (minutes) }] or null when there are no live buses } */
     function build(x) {
       var hour = (x.now - x.day) / 3600000, now = (x.now - x.day) / MIN, traffic = x.traffic || {}, out = [], prof = {};
@@ -33,11 +34,12 @@
         return prof[k] || (prof[k] = L.at.map(function (m, i) { return i ? N.start + P.minutes({ key: key, from: 0, to: m, hour: hour + q / 4, pace: p, live: here, scale: by }).mid : 0; }));
       }
 
-      // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each.
+      // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each. Until it has passed a stop
+      // it's still to come there, however late: never a time gone by.
       function from(key, along, seen) {
         var at = net.lines[key].at, i = 0;
         while (i < at.length && at[i] < along - 40) i++;
-        return { from: i, seen: seen, t: at.map(function (m, n) { return n < i ? null : Math.max(now - 0.5, seen + run(key, along, Math.max(along, m), hour)); }) };
+        return { from: i, seen: seen, t: at.map(function (m, n) { return n < i ? null : Math.max(now + 0.05, seen + run(key, along, Math.max(along, m), hour)); }) };
       }
 
       // On the road.
@@ -48,7 +50,7 @@
         if (o.start) (gone[b.key] = gone[b.key] || []).push(o.start);
         coming[b.reg] = { route: L.route, key: b.key, min: left < END ? -(b.still || 0) : seen - now + run(b.key, b.along, L.length - END / 2, hour) };
         if (left < END) return;                                                    // it has arrived
-        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, timed: !!traffic[b.key], ghost: 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
+        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
       });
 
       // Yet to leave. With no live buses, those that should be out already as well.
@@ -58,12 +60,12 @@
           var leaves = (s.t - x.day) / MIN + N.leaves, m = profile(key, Math.max(now, leaves)), from = 0;
           if (leaves + m[m.length - 1] < now) return;
           while (leaves + m[from] < now) from++;
-          out.push({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, due: (s.t - x.day) / MIN, how: 'timetable', ghost: N.miss.never, t: m.map(function (r) { return leaves + r; }) });
+          out.push({ id: id(key, s, x.day), key: key, reg: null, from: from, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', due: (s.t - x.day) / MIN, how: 'timetable', ghost: N.miss.never, t: m.map(function (r) { return leaves + r; }) });
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60 }).forEach(function (s) {
           var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), m = profile(key, leaves);
-          out.push({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, ghost: 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance), t: m.map(function (r) { return leaves + r; }) });
+          out.push({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: 0, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, ghost: 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance), t: m.map(function (r) { return leaves + r; }) });
         });
       });
       out.pace = pace; out.now = now; out.blind = !x.live; out.at = from;

@@ -32,7 +32,7 @@
     rupees: 8,          // Rs 8 = 1 minute
     speed: 80,          // metres walked a minute
     risky: 0.4,         // a change more likely than this to be missed isn't planned on: the next bus is, if there is one
-    stranded: 30,       // on top of a tuk the rest of the way when there's no bus left
+    stranded: 60,       // on top of a tuk the rest of the way when there's no bus left: at night, that's a bad place to be
     stay: 15,           // how much better another bus must be before a trip on the screen changes the one it shows
     maxRides: 4,
     keep: 4,            // different continuations kept at each point
@@ -262,11 +262,12 @@
         else {
           var to = net.lines[L[n + 1].key].stops[L[n + 1].i], m = between(net, line.stops[s.j], to) || 0, ready = arr + m / w.speed;
           for (var k = 0, seen = 0; k < next.length && seen < w.look; k++) {
-            var c = next[k], slack = c.t - ready;
-            if (slack < 0) continue;
+            var c = next[k], slack = c.t - ready, held = !!stay && slack >= -2 && stay(n + 1, c.b);    // two minutes short is well within the error
+            if (slack < 0 && !held) continue;
             seen++;
-            var p = chance(q, slack, c, false), y = c.ways[0], held = !!stay && p < 0.75 && stay(n + 1, c.b);
-            if (p > w.risky && slack < 30 && !c.missed.last && !held) continue;
+            var p = chance(q, slack, c, false), y = c.ways[0];
+            if (held && p > 0.75) held = false;
+            if (!held && (slack < 0 || (p > w.risky && slack < 30 && !c.missed.last))) continue;
             var cost = w.change + w.walk * m / w.speed + w.wait * slack + (1 - p) * y.cost + p * c.missed.cost, rank = cost - (held ? w.stay : 0);
             if (!off || rank < off.rank) off = { cost: cost, rank: rank, sig: y.sig, rides: y.rides, walk: { to: to, m: m }, call: c, way: y, slack: slack, p: p };
           }
@@ -338,42 +339,68 @@
   var LEVEL = 3;          // costs this close count as the same: times are no surer than that
   function money(t) { return t.fare + t.tukFare; }
   function risk(t) { return t.risks.reduce(function (a, r) { return Math.max(a, r.p); }, 0); }
+  function buses(t) { return t.legs.filter(function (l) { return l.type === 'bus'; }).map(function (l) { return l.bus.id; }).join('>'); }
   var TASTES = [          // of: smaller is better; felt: the difference you'd notice; worth: how much more it may cost, all things counted
     { what: 'sooner', of: function (t) { return t.arrive; }, felt: 8, worth: 40, w: { home: 1, early: 1, walk: 1.2, change: 3, rupees: 60, late: 1 }, when: function () { return true; } },
     { what: 'changes', of: function (t) { return t.changes; }, felt: 1, worth: 45, w: { change: 45 }, when: function (t) { return t.changes > 0; } },
     { what: 'walk', of: function (t) { return t.walkM; }, felt: 300, worth: 45, w: { walk: 10 }, when: function (t) { return t.walkM > 300; } },
     { what: 'cheaper', of: money, felt: 50, worth: 45, w: { rupees: 1.5 }, when: function (t) { return money(t) > 150; } },
-    { what: 'safer', of: risk, felt: 0.2, worth: 30, w: { late: 10, stranded: 200, risky: 0.12 }, when: function (t) { return risk(t) >= 0.2; } }
+    { what: 'safer', of: risk, felt: 0.2, worth: 30, w: { late: 10, stranded: 200, risky: 0.12 }, when: function (t) { return risk(t) >= 0.2; },
+      // Only if it gets you there well before the first trip would after a missed change: else the first is no gamble.
+      ok: function (t, top) { return top.risks.some(function (r) { return r.p >= 0.2 && (r.last || r.arrive > t.arrive + 8); }); } }
   ];
 
-  function choose(R, most) {
+  // How much better t is than top at one of these things now; 0 when it isn't by enough to say so.
+  function gain(what, t, top) {
+    var k = TASTES.filter(function (x) { return x.what === what; })[0], by = k.of(top) - k.of(t);
+    return by >= k.felt * 0.6 && (!k.ok || k.ok(t, top)) ? by : 0;
+  }
+
+  // quick: the best trip only, for a first look.
+  function choose(R, most, quick) {
     var seen = {}, all = [], out = [];
     R.trips.forEach(function (x) { if (!seen[x.sig]) { seen[x.sig] = true; all.push(write(R, x)); } });   // the best of each set of buses, cheapest first
     if (!all.length) { out.rest = []; return out; }
-    // Of those level with the best: the one that arrives soonest, then the cheaper, then the one with less walking.
+    // Of those level with the best: the one that arrives soonest, then fewer changes, then less walking, then the cheaper.
     var level = R.trips.filter(function (x) { return x.cost <= R.trips[0].cost + LEVEL; }).map(function (x) { return write(R, x); });
-    var top = level.sort(function (a, b) { return Math.round(a.arrive - b.arrive) || money(a) - money(b) || Math.round((a.walkM - b.walkM) / 100) || a.cost - b.cost; })[0];
-    top.why = []; out.push(top);
+    var top = level.sort(function (a, b) { return Math.round(a.arrive - b.arrive) || a.changes - b.changes || Math.round((a.walkM - b.walkM) / 100) || money(a) - money(b) || a.cost - b.cost; })[0];
+    top.why = []; out.push(top); out.rest = [];
+    if (quick) return out;
     TASTES.forEach(function (k) {
       if (!k.when(top)) return;
       var S = search(R.net, R.buses, R.q, Object.assign({}, R.w, k.w)), x = S.trips[0];
       if (!x) return;
       // Back in everybody's weights, to compare it with the rest.
       var shape = write(S, x).shape, same = again(R, shape).filter(function (y) { return y.call.b === x.call.b; })[0], t = same && write(R, same);
-      if (!t || k.of(top) - k.of(t) < k.felt || (t.cost > top.cost + k.worth && !(k.what === 'walk' && top.walkM > 500))) return;
-      var twin = out.filter(function (o) { return o.sig === t.sig && o.first === t.first && Math.abs(o.arrive - t.arrive) < 5 && Math.abs(o.walkM - t.walkM) < 100; })[0];
-      if (twin === top) return;
-      if (twin) t = twin; else { if (out.length >= (most || 4)) return; t.why = []; out.push(t); }
+      if (!t || (k.ok && !k.ok(t, top)) || k.of(top) - k.of(t) < k.felt || (t.cost > top.cost + k.worth && !(k.what === 'walk' && top.walkM > 500))) return;
+      // One already on the list may be about as good at it: then that one gets the credit.
+      var has = out.slice(1).filter(function (o) { return k.of(top) - k.of(o) >= k.felt && k.of(o) - k.of(t) <= k.felt / 3 && (!k.ok || k.ok(o, top)); })[0];
+      if (has) t = has;
+      else {
+        // The very same buses caught at another stop aren't safer or sooner, only cheaper or less of a walk.
+        if (out.length >= (most || 4) || (k.what !== 'walk' && k.what !== 'cheaper' && out.some(function (o) { return buses(o) === buses(t); }))) return;
+        t.why = []; out.push(t);
+      }
       t.why.push({ what: k.what, by: k.of(top) - k.of(t) });
     });
-    // For those who want to compare: the next best that aren't one of these with an extra bus put in.
-    out.rest = all.filter(function (t) {
-      return t.cost <= top.cost + 90 && !out.some(function (o) { return o.sig.split('>').every(function (l) { return t.sig.split('>').indexOf(l) >= 0; }); });
-    }).slice(0, 3);
+    // One that another line beats at everything goes, and leaves its reason to the better one.
+    out.slice(1).forEach(function (o) {
+      var by = out.slice(1).filter(function (p) {
+        return p !== o && p.leave >= o.leave - 1 && p.arrive <= o.arrive + 1 && p.changes <= o.changes && p.walkM <= o.walkM + 50 && money(p) <= money(o) && risk(p) <= risk(o) + 0.05;
+      })[0];
+      if (!by) return;
+      o.why.forEach(function (y) { if (!by.why.some(function (z) { return z.what === y.what; })) by.why.push(y); });
+      out.splice(out.indexOf(o), 1);
+    });
+    // For those who want to compare: the next best, leaving out those that are one already listed with an extra bus put in.
+    all.forEach(function (t) {
+      var lines = t.sig.split('>');
+      if (out.rest.length < 3 && t.cost <= top.cost + 90 && !out.concat(out.rest).some(function (o) { return o.sig.split('>').every(function (l) { return lines.indexOf(l) >= 0; }); })) out.rest.push(t);
+    });
     return out;
   }
 
-  var api = { W: W, network: network, search: search, again: again, write: write, choose: choose, risk: risk, fare: fare, between: between, missChance: missChance, haversine: haversine, above: above, endCost: endCost };
+  var api = { W: W, network: network, search: search, again: again, write: write, choose: choose, gain: gain, risk: risk, fare: fare, between: between, missChance: missChance, haversine: haversine, above: above, endCost: endCost };
   root.Engine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
