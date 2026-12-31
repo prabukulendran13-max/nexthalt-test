@@ -414,7 +414,7 @@
       }
       // The time chosen has come, or you've had to set off to be there by it: from here on it's now.
       if (res.when && (w.now >= res.when.min || (res.when.by && res.all.some(function (o) { return (open === undefined ? o.opened : o.id === open) && !o.gone && o.leaveAt != null && w.now >= o.leaveAt - 0.5; })))) { if (res.when.by) res.due = res.when.min; res.when = null; res.over = null; }
-      function S(kind) { return found[kind] || (found[kind] = find(res.from, res.to, w, kind, res.when)); }
+      function S(kind, from) { return from ? find(from, res.to, w, kind, res.when) : found[kind] || (found[kind] = find(res.from, res.to, w, kind, res.when)); }
       res.now = w.now; res.start = span(w, res.when).now; res.blind = !res.when && !!w.blind; res.usual = w.usual;
       res.all.forEach(function (o) {
         if (o.kind === 'walk') { Object.assign(o, walkView(o.walkM, res.from, res.to, res.start, res.when && res.when.by ? res.when.min : null), { id: o.id }); return; }
@@ -437,7 +437,7 @@
         o.overdue = !!(quiet && (o.opened || o.going) && !res.when && !o.gone && o.riding == null && o.waiting == null && o.dep != null && w.now >= o.dep && w.now < o.dep + (far < 40 ? 5 : 10));
         o.unseen = o.overdue && !w.blind;
         if (o.overdue) return;
-        again(o, picked(o, w, res) || S(o.kind), w, res, at && at.trip === o.id ? at.away : null);
+        again(o, picked(o, w, res) || S(o.kind), w, res, at && at.trip === o.id ? at.away : null, at && at.trip === o.id ? at.here : null);
       });
       better(res, S, open);
       // One that's over, with others still there, only confuses: it leaves the list (and says so if it's open).
@@ -458,24 +458,25 @@
     // is gone or it gets you there 8 minutes later than when you opened it: until then you chose it knowing the others. A list is stale: made again.
     function better(res, S, open) {
       res.stale = false;
-      var shown = res.all.filter(function (o) { return o.kind === 'bus' && !o.gone && !o.extra; });
+      var shown = res.all.filter(function (o) { return o.kind === 'bus' && !o.gone && !o.extra; }), o = open != null ? res.all[open] : null;
       if (res.when || !shown.length) return;
-      var o = open != null ? res.all[open] : null, R = S('bus'), best = R.trips[0];
+      if (o) {
+        if (o.kind !== 'bus' || o.gone || o.overdue || o.riding != null || o.waiting != null || o.pick) return;
+        if (o.came == null) o.came = o.arrive;
+        if (!o.moved && o.arrive - o.came < 8) return;
+      }
+      var from = o && o.spot, R = S('bus', from), best = R.trips[0];
       if (!best) return;
       function beats(o) { return best.sig !== o.sig && o.trip.cost - best.cost >= 5 && o.arrive - end(best) >= 5; }
       if (!o) {
         var low = Math.min.apply(null, shown.map(function (y) { return y.trip.cost; }));
         // Its first way missed: other ways, or a tuk, may be worth showing now that weren't before.
         res.stale = beats(shown[0]) || shown[0].trip.cost - low >= 5 || !!(shown[0].moved && res.now - shown[0].moved.at < 1);
-      } else if (o.kind === 'bus' && !o.gone && !o.overdue && o.riding == null && o.waiting == null && !o.pick) {
-        if (o.came == null) o.came = o.arrive;
-        if (!o.moved && o.arrive - o.came < 8) return;
-        if (beats(o)) o.offer = Object.assign(view(R, best, res.from, res.to, 'bus'), { x: best, R: R });
-        // No bus does better, but one with a tuk for part of the way gets you there a quarter of an hour sooner.
-        else {
-          var T = S('tuk'), t = T.trips[0];
-          if (t && t.cost < o.trip.cost && o.arrive - end(t) >= 15) o.offer = Object.assign(view(T, t, res.from, res.to, 'tuk'), { x: t, R: T });
-        }
+      } else if (beats(o)) o.offer = Object.assign(view(R, best, from || res.from, res.to, 'bus'), { x: best, R: R });
+      // No bus does better, but one with a tuk for part of the way gets you there a quarter of an hour sooner.
+      else {
+        var T = S('tuk', from), t = T.trips[0];
+        if (t && t.cost < o.trip.cost && o.arrive - end(t) >= 15) o.offer = Object.assign(view(T, t, from || res.from, res.to, 'tuk'), { x: t, R: T });
       }
     }
     // You're on another bus than the trip's. on: the best way on from it, as a trip of its own; back: getting off at its next stop instead, { stop, arrive }.
@@ -516,29 +517,37 @@
     function profileOf(leg) { var L = net.lines[leg.patternKey]; return leg.i ? (L.at[leg.i] / 1000) * 3 : 0; }
 
     // Before you're on a bus. away: metres you still have to walk to the first stop, if your location is known.
-    function again(o, R, w, res, away) {
+    function again(o, R, w, res, away, here) {
       if (o.whole) { o.shape = o.whole; o.whole = null; }
       o.riding = o.waiting = null; o.done = false; o.offer = null;
       // Your place is known: the walk is what's left of it. Another bus picked: its own connections, not those of the one before.
-      var whole = o.shape;
-      if (away != null && (res.when || away * 1.3 > Math.max(1200, 1.5 * (whole.access.m || 0)))) away = null;      // too far off to be on your way: this trip starts somewhere you aren't
+      var whole = o.shape, walk = whole.access.min != null ? whole.access.min : whole.access.m / E.W.speed, open = (o.opened || o.going) && !res.when && whole.access.mode !== 'tuk';
+      // Too far off to be on your way: this trip starts somewhere you aren't. If it was to start where you were, you've gone another way (astray: since when).
+      var far = away != null && (!!res.when || away * 1.3 > Math.max(1200, 1.5 * (whole.access.m || 0)));
+      o.astray = far && open && res.from.me ? o.astray || w.now : null;
+      if (far) away = null;
       if (away != null && away <= 50) away = 0;                      // within 50 m you're at it
+      // told: when it was time to leave. Without your location you're taken to have left then, and to be at the stop once the walk is over, for this bus
+      // and for those after it.
+      var told = !open ? null : o.told != null ? o.told : o.leave != null && o.leave <= w.now ? o.leave : null;
+      var reckon = away == null && !far && told != null && walk > 0 && w.now < told + 90 && (o.there || w.now >= told + walk);
+      if (reckon) away = Math.max(0, walk - (w.now - told)) * E.W.speed / 1.3;
       var s = away != null && whole.access.mode !== 'tuk' ? { access: Object.assign({}, whole.access, { min: away * 1.3 / E.W.speed, m: Math.round(away * 1.3) }), legs: whole.legs, egress: whole.egress } : whole;
       var first = s.legs[0], want = o.pick || o.first, stay = o.pick && !same(o.pick, o.first) ? null : shownIn(o), list = E.again(R, s, null, stay), keep = keepOf(o), x = null, setOff = null;
       function its(l) { return l.filter(function (a) { return same(a.call.b, want); })[0]; }
       if (o.moved && (w.now - o.moved.at > 10 || (o.moved.why === 'past' && !w.blind))) keep.moved = null;    // old news; or "it may have come", and now it can be seen
-      var mine = o.gone ? null : its(list), walk = whole.access.min != null ? whole.access.min : whole.access.m / E.W.speed;
+      var mine = o.gone ? null : its(list), there = reckon;
       var bus = w.filter(function (b) { return b.key === first.key && same(b, want); })[0], coming = bus && bus.from <= first.i && bus.t[first.i] != null;
       function best(l) { return l.slice().sort(function (a, b) { return a.rush - b.rush || a.cost - b.cost; })[0]; }
-      var low = best(list), told = o.told != null ? o.told : o.leave != null && o.leave <= w.now ? o.leave : null;
+      var low = best(list);
       // The time to leave has come and the trip is open: you're taken to be on your way, and the bus stays until it has passed the stop. Without your
       // location that goes too for a bus you could hardly reach any more if you were still at home: you were told to go, and in time.
       var gone_ = mine && away == null && told != null && walk > 0 && !o.pick && mine.cost > low.cost + R.w.stay;
-      if ((!mine || gone_) && !o.gone && coming && (o.opened || o.going) && !res.when && s.access.mode !== 'tuk') {
+      if ((!mine || gone_) && !o.gone && coming && open) {
         var left = away != null ? away * 1.3 / E.W.speed : Math.max(0, walk - Math.max(0, w.now - (told != null ? Math.min(told, o.leaveAt) : o.leaveAt))), time = bus.t[first.i] - w.now;
-        if (away == null || left <= time + 1) {
-          var there = E.again(R, { access: Object.assign({}, s.access, { min: Math.min(left, Math.max(0, time - 0.01)) }), legs: s.legs, egress: s.egress }, null, stay), it = its(there);
-          if (it && (!mine || it.cost <= best(there).cost + R.w.stay)) { mine = it; setOff = o.leave; }
+        if (away == null || reckon || left <= time + 1) {
+          var then = E.again(R, { access: Object.assign({}, s.access, { min: Math.min(left, Math.max(0, time - 0.01)) }), legs: s.legs, egress: s.egress }, null, stay), it = its(then);
+          if (it && (!mine || it.cost <= best(then).cost + R.w.stay)) { mine = it; setOff = o.leave; there = away == null || reckon; }
         }
       }
       x = mine && (setOff != null || o.pick || mine.cost <= low.cost + R.w.stay) ? mine : low;
@@ -575,7 +584,9 @@
       }
       var still = o.first && same(d.first, o.first);
       Object.assign(o, { safer: null, hurry: null }, d, keep);
-      o.told = !still || !o.opened ? null : told != null ? told : null;
+      o.there = there && told != null; o.told = still || o.there ? told : null;
+      // Where another way would start from: where you are now.
+      o.spot = away == null ? null : !reckon ? here || null : away ? null : pole(net.lines[whole.legs[0].key].stops[whole.legs[0].i]);
       if (res.when && res.when.by) o.later = o.later.filter(function (l) { return l.arrive <= res.when.min; });      // none that's too late
     }
 

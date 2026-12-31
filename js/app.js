@@ -1042,7 +1042,7 @@
     if (!me.on || !me.fix || me.fix.acc > 100) return null;
     // Right where the bus is that you're going for, and not before your stop any more: you're with it, not on your way to it.
     var a = meAlong(first), bus = a != null && a > legRange(first).boardAt - 60 && busByReg(o.first && o.first.reg), here = bus && Date.now() - bus.heard < 60000 && MP.haversine(me.fix, bus) < 100;
-    return { trip: o.id, away: here ? 0 : MP.haversine(me.fix, net.stops[first.board]) };
+    return { trip: o.id, away: here ? 0 : MP.haversine(me.fix, net.stops[first.board]), here: MP.haversine(me.fix, S.result.from) > 150 ? herePoint(me.fix) : null };
   }
 
   // Everything on the screen timed again, from where the buses are now.
@@ -1312,7 +1312,7 @@
         return out;
       };
       sessionStorage.setItem(TRIP_KEY, JSON.stringify({
-        t: Date.now(), from: from, to: to, when: when, view: S.view, sig: o ? o.kind + ' ' + o.sig : null, pick: o ? o.pick || null : null, bus: o && o.first && !o.gone ? { first: o.first, dep: o.dep, leave: o.leave, leaveAt: o.leaveAt, source: o.source } : null, shape: o ? o.whole || o.shape : null,
+        t: Date.now(), from: from, to: to, when: when, view: S.view, sig: o ? o.kind + ' ' + o.sig : null, pick: o ? o.pick || null : null, bus: o && o.first && !o.gone ? { first: o.first, dep: o.dep, leave: o.leave, leaveAt: o.leaveAt, source: o.source, told: o.told, there: o.there } : null, shape: o ? o.whole || o.shape : null,
         own: o && underWay() ? OWN.reduce(function (z, k) { z[k] = o[k]; return z; }, {}) : null, ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
       }));
   }
@@ -1829,7 +1829,7 @@
 
   // When to go, when you'd arrive, what it costs, and one later (or sooner) choice.
   function headOf(o) {
-    if (o.wrong) return h('div', { class: 'trip-head' }, backBtn(t('detail.back'), goBack), h('div', { class: 'th-main' }, h('div', { class: 'th-r1' }, h('h2', { text: t('ride.offNext') }))));
+    if (o.wrong || offRoute(o)) return h('div', { class: 'trip-head' }, backBtn(t('detail.back'), goBack), h('div', { class: 'th-main' }, h('div', { class: 'th-r1' }, h('h2', { text: t(o.wrong ? 'ride.offNext' : 'go.strayed') }))));
     var back = backBtn(t('detail.back'), goBack), sum, main, side = '', started = o.riding != null || o.waiting != null || o.done;
     var home = o.legs[o.legs.length - 1];
     if (o.done && strayed(o)) main = t('go.strayed');
@@ -1876,6 +1876,8 @@
         h('span', { text: t('go.offer', { stop: stopName(o.offer.legs[0].alight), routes: o.offer.routes.slice(1).join(', '), time: clock(o.offer.arrive) }) }), icon('chevron_right')) : null));
   }
   function arrived(o) { return me.on && !!me.fix && Date.now() - me.heard < 60000 && MP.estimateWalk(me.fix, o.to) + (o.to.via ? o.to.via.walk || 0 : 0) <= Math.max(40, Math.min(me.fix.acc || 0, 80)); }
+  // Too far from the first stop to be on your way there, for half a minute, on a trip that began where you were.
+  function offRoute(o) { return o.astray != null && !o.done && o.riding == null && o.waiting == null && S.result.now - o.astray >= 0.5; }
   // Its last bus is over, but you're nowhere near where it should have left you.
   function strayed(o) {
     var end = o.legs.filter(function (l) { return l.type === 'bus'; }).pop();
@@ -3209,7 +3211,7 @@
       text = dist <= near ? t('me.arrived', { place: pointName(S.result.to) }) : t('me.toDest', { dist: fmtDist(dist), place: pointName(S.result.to) });
     }
     return h('div', { class: 'me-card' }, icon('my_location'), h('span', { text: text }),
-      me.fix.acc > 100 ? h('span', { class: 'me-acc', text: t('me.rough', { dist: fmtDist(me.fix.acc) }) }) : null, j.done && strayed(j) ? fromHere() : null);
+      me.fix.acc > 100 ? h('span', { class: 'me-acc', text: t('me.rough', { dist: fmtDist(me.fix.acc) }) }) : null, (j.done && strayed(j)) || offRoute(j) ? fromHere() : null);
   }
 
   (function () {
