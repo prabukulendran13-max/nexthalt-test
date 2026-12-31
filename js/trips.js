@@ -302,7 +302,13 @@
       var top = res.all[0];
       res.all.forEach(function (o, i) {
         o.why = !i || !o.trip || !top.trip || o.gone || top.gone ? [] : (o.kinds || []).map(function (k) { return { what: k, by: E.gain(k, o.trip, top.trip) }; }).filter(function (y) { return y.by > 0; });
+        if (o.kind === 'tuk' && !o.why.length && top.kind === 'bus' && !o.gone && !top.gone) o.why = tukWhy(o, top);
       });
+    }
+    // A tuk for part of the way that gets you there no sooner is worth its price only for a bus change less, or one you could miss.
+    function tukWhy(o, top) {
+      function tense(x) { return x.legs.some(function (l) { return l.risk && (l.risk.tight || l.risk.unseen); }); }
+      return o.transfers < top.transfers ? [{ what: 'changes', by: top.transfers - o.transfers }] : tense(top) && !tense(o) ? [{ what: 'safer', by: 1 }] : [];
     }
 
     /* ---------- plan ---------- */
@@ -391,6 +397,8 @@
         var d0 = then ? then.day : TT.dayStart(Date.now());
         res.needs = unlisted(from, to, { day: d0 }) || (over ? null : unlisted(from, to, { day: d0 + TT.DAY }));
       }
+      reasons(res);
+      if (res.all[0] && res.all[0].kind === 'bus') res.all = res.all.filter(function (o, i) { return !i || o.kind !== 'tuk' || o.why.length; });
       res.all.forEach(function (o, i) { o.id = i; if (!B.blind) o.known = true; });
       // Still a usual day's times, because Lanka Metro hasn't answered yet: worth asking again.
       res.guess = res.all.some(function (o) { return busLegs(o.legs).some(function (l) { return l.source === 'usual' && !TT.known(l.routeId, Math.max(0, res.ahead)); }); }) || (!res.all.length && D.routes.some(function (r) { return !TT.known(r.id, Math.max(0, res.ahead)); }));
