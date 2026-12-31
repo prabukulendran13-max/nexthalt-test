@@ -780,9 +780,11 @@ button.stop-line:hover { background: var(--canvas); }
 #when-form { gap: 12px; }
 #when-form .day-row { margin: 0 -20px; padding: 2px 20px; border: 0; }
 .when-now { height: 44px; border-color: var(--slate-2); }
-.hour-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(3.1em, 1fr)); gap: 6px 4px; }
-.min-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-.hour-grid button, .min-row button { min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: var(--canvas); color: var(--ink); font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
+.hour-grid { display: flex; flex-wrap: wrap; gap: 6px 4px; }
+.hour-grid button { flex: 0 0 calc((100% - 20px) / 6); min-width: max-content; }      /* six to a row, fewer when the text is larger */
+.min-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.min-row button { flex: 0 0 calc((100% - 12px) / 4); min-width: max-content; }
+.hour-grid button, .min-row button { min-height: 44px; padding: 0 3px; border: 0; border-radius: 10px; background: var(--canvas); color: var(--ink); font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums; }
 .hour-grid button[aria-pressed="true"], .min-row button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .hour-grid button:disabled, .min-row button:disabled { background: none; color: var(--slate-2); font-weight: 400; cursor: default; }
 :lang(si) .hour-grid button, :lang(ta) .hour-grid button { font-size: 13px; letter-spacing: -.02em; }
@@ -882,3 +884,4 @@ body, .st-time, .th-r2, .th-later, .st-others, .more-ways, .menu-item, .menu-lan
 /* a file that didn't arrive */
 #no-files { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 99; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; background: #fff; border-radius: 16px; box-shadow: 0 6px 24px rgba(30, 38, 51, .28); font-size: 16px; }
 @media (max-width: 380px) { .saved-ends { flex-wrap: wrap; } .saved-ends span { white-space: normal; } }
+.hour-grid button { font-size: 15px; padding: 0 1px; }

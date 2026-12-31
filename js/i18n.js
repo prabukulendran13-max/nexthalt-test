@@ -14,6 +14,9 @@
   var D = {};
 
   D.en = {
+    "ride.wrongBus": "You're on the {route} towards {to}. It doesn't get you to {place}.",
+    "ride.other": "You're on the {route}, so this now goes by it. Get off at {stop}.",
+    "live.due": "Live: due now",
     "go.quickerTuk": "Quicker with a tuk for part of the way: arrive {time}, {fare}",
     "warn.nowOther": "If it has: {route} from {stop}, arrive {arrive}.",
     "warn.nowLostDay": "If it has, no other bus gets you there that day.",
@@ -444,6 +447,9 @@
   };
 
   D.si = {
+    "ride.wrongBus": "ඔබ සිටින්නේ {to} දෙසට යන {route} බසයේය. එය ඔබව {place} වෙත ගෙන නොයයි.",
+    "ride.other": "ඔබ සිටින්නේ {route} බසයේය, එබැවින් මෙය දැන් ඒ අනුව යයි. {stop} හිදී බසින්න.",
+    "live.due": "සජීවී: දැන් පැමිණිය යුතුයි",
     "go.quickerTuk": "කොටසක් ටුක් රථයෙන් ගියොත් ඉක්මන්: ළඟා වන්නේ {time} ට, {fare}",
     "warn.nowOther": "එසේ නම්: {stop} සිට {route}, ළඟා වන්නේ {arrive} ට.",
     "warn.nowLostDay": "එසේ නම්, එදින වෙනත් බසයකින් එහි යා නොහැක.",
@@ -883,6 +889,9 @@
   };
 
   D.ta = {
+    "ride.wrongBus": "நீங்கள் {to} நோக்கிச் செல்லும் {route} பேருந்தில் இருக்கிறீர்கள். அது உங்களை {place}க்குக் கொண்டு செல்லாது.",
+    "ride.other": "நீங்கள் {route} பேருந்தில் இருக்கிறீர்கள், எனவே இது இப்போது அதன்படி செல்கிறது. {stop} இல் இறங்குங்கள்.",
+    "live.due": "நேரலை: இப்போது வர வேண்டும்",
     "go.quickerTuk": "சிறிது தூரம் ஆட்டோவில் சென்றால் விரைவானது: {time}க்குச் சேரும், {fare}",
     "warn.nowOther": "அப்படியானால்: {stop} இலிருந்து {route}, {arrive}க்குச் சேரும்.",
     "warn.nowLostDay": "அப்படியானால், அன்று வேறு எந்தப் பேருந்தும் அங்கு செல்லாது.",

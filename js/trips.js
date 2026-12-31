@@ -245,7 +245,7 @@
       if (st && (setOff == null || due || just) && (just || unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
         // What to take then: the best way from here without this bus, from this stop or another.
         var alt = just ? R.trips.filter(function (y) { return y.call.b !== x.call.b && !y.rush; })[0] : null;
-        doubt = { just: just ? { route: alt ? net.lines[alt.call.b.key].route : null, dep: alt ? Math.floor(alt.call.t) : null, stop: alt && alt.access && alt.access.id !== x.access.id ? alt.access.id : null, arrive: alt ? Math.round(end(alt)) : null } : null, unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null };
+        doubt = { just: just ? { route: alt ? net.lines[alt.call.b.key].route : null, dep: alt ? Math.floor(alt.call.t) : null, stop: alt && alt.access && alt.access.id !== x.access.id ? alt.access.id : null, arrive: alt ? Math.round(end(alt)) : null, x: alt, R: R, kind: kind } : null, unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null };
       }
       return { kind: kind, sig: t.sig, trip: t, shape: t.shape, from: from, to: to, legs: legs, direct: false, transfers: buses.length - 1, routes: buses.map(function (l) { return l.routeId; }),
         leave: leave, leaveAt: setOff != null && was ? was.leaveAt : t.leave, arrive: at, mins: at - leave, dep: buses[0].dep, first: buses[0].bus, source: buses[0].source, fare: t.fare, tukFare: t.tukFare, tukM: t.tukM,
@@ -422,6 +422,7 @@
           if (at.finished) { o.done = true; o.legs = behind(o.legs); } else if (at.waiting) resume(o, w, at); else onward(o, w, at);
           return;
         }
+        if (!o.shape.access) { o.hidden = o.gone = true; return; }            // a trip that began on a bus you're not on any more
         // Nothing heard for ten minutes, as in a pocket: no news isn't news. The bus you're going for and its last known time stay until its time comes.
         if (w.blind && o.known && (o.opened || o.going) && !res.when && !o.gone && o.riding == null && o.waiting == null && o.dep != null && w.now < o.dep) {
           if (o.leaveAt != null && w.now >= o.leaveAt + 0.5) o.going = true;
@@ -477,11 +478,24 @@
         }
       }
     }
-    // Take it: it becomes the open trip.
-    function swap(res, o) {
-      var f = o.offer, d = dress(f.R, f.x, E.again(f.R, f.shape), res.from, res.to, f.kind);
-      res.all[o.id] = Object.assign(d, { id: o.id, opened: true, known: o.known, why: [], kinds: [], came: d.arrive });
-      return res.all[o.id];
+    // You're on another bus than the trip's: the best way on from it, as a trip of its own. null: it doesn't get you there today.
+    function aboard(res, key, reg) {
+      var w = world(null, res.roads, null), b = w.filter(function (x) { return x.live && x.reg === reg && x.key === key; })[0];
+      if (!b) return null;
+      var R = E.search(net, w, ask(res.to, w, [], ends(res.to, true, false), { aboard: { bus: b.id, i: b.from } })), x = R.trips[0];
+      if (!x) return null;
+      var v = view(R, x, res.from, res.to, 'bus'), now = Math.floor(w.now);
+      v.legs[0] = Object.assign({}, v.legs[0], { on: true, dep: now, bus: { id: b.id, reg: reg } });
+      res.all.push(Object.assign(v, { id: res.all.length, whole: v.shape, riding: 0, waiting: null, done: false, leave: now, mins: v.arrive - now, later: [], next: [], why: [], kinds: [], opened: true, known: true, doubt: null, moved: null }));
+      return v;
+    }
+    // Take a way that was offered ({ x, R, kind }): it joins the list as a trip of its own, or is the one that's there already. What you had stays.
+    function join(res, f) {
+      var t = E.write(f.R, f.x), o = res.all.filter(function (y) { return y.kind === f.kind && y.sig === t.sig && !y.gone; })[0];
+      if (o) { o.hidden = o.extra = false; return o; }
+      var d = dress(f.R, f.x, E.again(f.R, t.shape), res.from, res.to, f.kind);
+      res.all.push(Object.assign(d, { id: res.all.length, known: true, why: [], kinds: [] }));
+      return d;
     }
 
     // A bus picked by hand is a new question, for shortly before it: what missing it would mean isn't known that far ahead in the first
@@ -543,7 +557,7 @@
         keep.moved = { why: 'over', route: o.routes[0], at: w.now }; keep.kinds = []; keep.pick = null;
       }
       // On your way there, or there already: no more "leave by", only when the bus comes.
-      if (setOff == null && away != null && !res.when && (away < 80 || away * 1.3 / E.W.speed < walk - 2)) setOff = Math.min(o.leave, Math.floor(w.now));
+      if (setOff == null && away != null && !res.when && (away < 80 || away * 1.3 / E.W.speed < walk - 2)) setOff = o.leave;
       var d = dress(R, x, E.again(R, shape || s), res.from, res.to, o.kind, o, setOff);
       if (!shape) d.shape = whole;
       if (setOff != null) {                                         // the walk is still told as the whole of it
@@ -677,6 +691,6 @@
       return x;
     }
 
-    return { net: net, board: board, ready: env.ready, plan: plan, retime: retime, swap: swap, switchTo: switchTo, calls: calls, firsts: firsts, why: why, daysTo: daysTo, allOf: allOf, keep: keep, solve: solve, world: world, shown: function () { return last; } };
+    return { net: net, board: board, ready: env.ready, plan: plan, retime: retime, join: join, aboard: aboard, switchTo: switchTo, calls: calls, firsts: firsts, why: why, daysTo: daysTo, allOf: allOf, keep: keep, solve: solve, world: world, shown: function () { return last; } };
   };
 })();
