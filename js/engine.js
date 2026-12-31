@@ -508,18 +508,25 @@
     var top = level.sort(function (a, b) { return (by ? Math.round((b.leave - a.leave) / 5) : 0) || a.changes - b.changes || Math.round((risk(a) - risk(b)) * 10) || Math.round((a.walkM - b.walkM) / 200) || Math.round(a.arrive - b.arrive) || Math.round((by ? b.leave - a.leave : a.leave - b.leave) / 5) || money(a) - money(b) || a.cost - b.cost; })[0];
     top.why = []; out.push(top); out.rest = [];
     if (quick) return out;
+    // The first trip's own "maybe": when it gets there if an earlier bus at a change, one that can't be counted on, is caught after all.
+    var hope = top.changes ? again(riskier(0.6), top.shape).filter(function (z) { return z.call.b === top.first; }).map(function (z) { return write(R, z); })[0] : null;
+    function riskier(p) { return Object.assign({}, R, { w: Object.assign({}, R.w, { risky: p }) }); }
     TASTES.forEach(function (k) {
       if (!k.when(top, R.q)) return;
       var S = search(R.net, R.buses, R.q, Object.assign({}, R.w, k.w)), t = null, tried = {}, n = 0;
       // Any departure of these buses at these stops, in everybody's weights: better at it by enough, for a price somebody would pay (time: about
       // what it saves; money: the same again, to those who count it double; walking: no more than a short tuk would cost; one change fewer isn't
       // worth as much as none at all).
-      var bold = k.w.risky > R.w.risky ? Object.assign({}, R, { w: Object.assign({}, R.w, { risky: k.w.risky }) }) : R;
+      var bold = k.w.risky > R.w.risky ? riskier(k.w.risky) : R;
       function consider(shape) {
         again(bold, shape).forEach(function (z) {
           if (z.rush || (t && z.cost >= t.cost)) return;          // one you'd have to run for is only mentioned
           var y = write(R, z), better = k.of(top) - k.of(y);
-          if (bold !== R && y.sig === top.sig && y.first === top.first) return;          // the first trip with an earlier bus at the change: that's its "maybe"
+          if (bold !== R) {
+            // Riskier than would be planned on: only if it's there before the first trip's own "maybe", or a good deal surer than that; and never as the first.
+            if ((y.sig === top.sig && y.first === top.first) || (hope && y.arrive >= hope.arrive - 1 && y.sure < hope.sure + 0.1)) return;
+            y.bold = !again(R, shape).some(function (q) { return q.call.b === y.first && buses(write(R, q)) === buses(y); });
+          }
           var worth = k.what === 'cheaper' ? better / R.w.rupees : k.what === 'changes' && y.changes ? 25 : k.worth || Math.min(40, 10 + better);
           if (better >= k.felt && y.cost <= top.cost + worth && (!k.ok || k.ok(y, top, R.q))) t = y;
         });
@@ -546,7 +553,8 @@
     // change no later than the first, for about what that time is worth. Then it is the first.
     var win = by ? null : out.slice(1).filter(function (t) {
       var worst = t.risks.reduce(function (m, r) { return r.last || r.arrive == null ? Infinity : Math.max(m, r.arrive); }, t.arrive);
-      return t.leave >= top.leave - 1 && t.arrive <= top.arrive - 10 && worst <= top.arrive + 1 && money(t) - money(top) <= (top.arrive - t.arrive) * R.w.rupees && t.walkM <= top.walkM + 300;
+      var saved = top.arrive - t.arrive;                      // an hour sooner is worth a longer walk than ten minutes
+      return !t.bold && t.leave >= top.leave - 1 && saved >= 10 && worst <= top.arrive + 1 && money(t) - money(top) <= saved * R.w.rupees && t.walkM <= top.walkM + 300 + 15 * (saved - 10);
     }).sort(function (a, b) { return a.arrive - b.arrive; })[0];
     if (win) {
       var was = top;
