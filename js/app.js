@@ -2342,7 +2342,7 @@
    * Polled every 20 s while the page is visible. Positions only: no arrival times.
    * =================================================================== */
 
-  var live = { markers: {}, count: null, byRoute: {}, buses: null, hist: {}, still: {}, road: {}, wait: {} };
+  var live = { markers: {}, count: null, byRoute: {}, buses: null, hist: {}, still: {}, road: {}, wait: {}, gone: {} };
   var routeByLmt = {}, dirByLmt = {};
   window.METRO_DATA.routes.forEach(function (r) {
     routeByLmt[r.lmtId] = r;
@@ -2425,7 +2425,11 @@
   function waitingAt(b, first) {
     var id = b.bus_id, w = live.wait[id], far = MP.haversine(b, first), now = b.timestamp;
     function spot(left) { return (live.wait[id] = { dir: b.direction_id, lat: b.lat, lng: b.lng, far: far, t: now, left: left }); }
-    if (far > START_M) { delete live.wait[id]; return false; }
+    if (far > START_M) { delete live.wait[id]; if (b.off <= 60 && b.along > START_M) live.gone[id] = { dir: b.direction_id, t: now }; return false; }
+    // Out of Pettah the road goes round the block and back past the terminal: a bus there has left, however near it is. It's known from having been away
+    // on this trip, or, just come into sight, from being on that road when its time has come. (Buses park beside it too.)
+    var out = live.gone[id];
+    if (b.along > START_M + 150 && (out && out.dir === b.direction_id && now - out.t < 20 * 60000 || b.off <= 40 && timeToGo(b, now))) { delete live.wait[id]; return false; }
     if (!w || w.dir !== b.direction_id) w = spot(false);
     else if (MP.haversine(b, w) > 70) w = spot(far > 40 && (w.left || (now - w.t >= 120000 && far > w.far + 20 && timeToGo(b, now))));
     else if (now - w.t >= 120000) w.left = false;
