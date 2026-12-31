@@ -123,11 +123,13 @@
     function over(bus, i, ahead) { return Math.max(0, bus.live ? ahead : Math.max(3, bus.t[i] - bus.t[0])); }     // minutes of driving in which it can gain time
     // A bus still standing at its first stop past its time can set off any minute, so it can be that much sooner everywhere.
     function anyMinute(bus, i, ahead) { var now = bus.t[i] - ahead; return bus.due != null && bus.due < now - 2 ? Math.max(0, bus.t[0] - now) : 0; }
-    // With less than this in hand (1 in 100 came before it) you'd have to run. At the stop already: only that it isn't passing right now.
+    // calm: with less than this in hand (1 in 100 came before it) you may just miss it, and that's said. run: with less than this it isn't suggested at all,
+    // only mentioned. At the stop or near it there's no such limit: going costs nothing, and being told to wait half an hour as your bus pulls in is the
+    // worst that can happen. From three minutes' walk to eight, more and more is asked.
     function need(bus, i, ahead, walk) {
-      if (!(walk > 0)) return bus.due != null && i === 0 ? 0 : 1;
-      if (bus.due != null && i === 0) return Math.max(1, bus.t[0] - (bus.due - 1));
-      return Math.max(2, Math.min(TOP - 2, 1.87 * Math.sqrt(over(bus, i, ahead)) - 1.25 + anyMinute(bus, i, ahead)));
+      if (!(walk > 0)) return { calm: 0, run: 0 };
+      var calm = bus.due != null && i === 0 ? Math.max(1, bus.t[0] - (bus.due - 1)) : Math.max(2, Math.min(TOP - 2, 1.87 * Math.sqrt(over(bus, i, ahead)) - 1.25 + anyMinute(bus, i, ahead)));
+      return { calm: calm, run: calm * Math.min(1, Math.max(0, (walk - 3) / 5)) };
     }
     // How far out a bus's time at a stop may be, on the late side: it grows with the minutes it still has to run.
     function spread(bus, i, now) {

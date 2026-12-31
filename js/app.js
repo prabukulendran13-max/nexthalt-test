@@ -946,8 +946,10 @@
     if (S.result !== r || underWay()) return;
     // But not when its bus turns out not to run, and the next one is much later.
     var open = S.view === 'detail' ? r.all[S.sel] : null, at = open && r2.all.filter(function (o) { return o.kind === open.kind && o.sig === open.sig && !(r.guess && o.arrive > open.arrive + 15); })[0];
+    var mine = S.trip && S.trip.result === r && S.trip.sel === S.sel && at ? S.trip : null;
     S.result = r2; r2.madeBlind = false; explain(r2); S.depLeg = null;
-    S.sel = at ? at.id : r2.all.length ? 0 : -1;
+    S.sel = at ? at.id : r2.all.length ? 0 : -1; S.ride = {}; S.notOn = {}; S.me = {};
+    if (mine) PARTS.forEach(function (k) { mine[k] = S[k]; });       // the trip that's followed is this one now
     if (at) { at.opened = true; if (open.pick) { at.pick = open.pick; TR.retime(r2, null, at.id, at.id); } }
     else if (open) { S.view = 'results'; toast(t('toast.changed'), 6000); }
     if (S.view === 'results' || S.view === 'detail') renderPanel();
@@ -1011,6 +1013,8 @@
       else if (at.waiting && me.on && me.fix && me.fix.acc <= 100) at.away = MP.haversine(me.fix, net.stops[o.legs.filter(function (l) { return l.type === 'bus'; })[at.leg].board]);
       return at;
     }
+    var also = aboard(first), bus0 = also && busById(also.bus);
+    if (also) return { trip: o.id, leg: 0, key: first.patternKey, bus: bus0 && busAt(bus0, legRange(first)) != null ? bus0.registration_number : null, along: also.s.along, seen: also.s.t };
     if (!me.on || !me.fix || me.fix.acc > 100) return null;
     // Right where the bus is that you're going for, and not before your stop any more: you're with it, not on your way to it.
     var a = meAlong(first), bus = a != null && a > legRange(first).boardAt - 60 && busByReg(o.first && o.first.reg), here = bus && Date.now() - bus.heard < 60000 && MP.haversine(me.fix, bus) < 100;
@@ -1270,7 +1274,7 @@
   function saveTrip() {
     try {
       // The trip you're on, whatever is on the screen.
-      if (S.trip && !tripOpen() && onTrip(stage)) { onTrip(function () { keepTrip(S.result.from, S.result.to, null); }); return; }
+      if (!tripOpen() && tripLive()) { onTrip(function () { keepTrip(S.result.from, S.result.to, null); }); return; }
       if (!S.from || !S.to) { sessionStorage.removeItem(TRIP_KEY); return; }
       if ((S.view !== 'results' && S.view !== 'detail') || !S.result) return;   // a route page or saved list on top keeps it
       keepTrip(S.from, S.to, S.when);
@@ -1285,7 +1289,7 @@
       };
       sessionStorage.setItem(TRIP_KEY, JSON.stringify({
         t: Date.now(), from: from, to: to, when: when, view: S.view, sig: o ? o.kind + ' ' + o.sig : null, pick: o ? o.pick || null : null, bus: o && o.first && !o.gone ? { first: o.first, dep: o.dep, leave: o.leave, leaveAt: o.leaveAt, source: o.source } : null, shape: o ? o.whole || o.shape : null,
-        ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me)
+        ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
       }));
   }
   function restoreTrip() {
@@ -1309,7 +1313,7 @@
       // The bus you were going for, and that you may be on your way to it.
       else if (saved.bus && !on) { Object.assign(o, saved.bus); o.opened = true; }
       S.view = 'detail';
-      if (on) follow();
+      if (on || saved.asked) follow(saved.asked);
       track('trip-restored', { riding: on });
       retime(); renderPanel(); setSheet('steps'); refreshMap();
     });
@@ -1633,10 +1637,17 @@
     return { route: k[0], dir: k[1], d: d, g: g, board: bi, alight: ai, boardAt: g.stopAt[bi], alightAt: g.stopAt[ai] };
   }
 
-  // The bus you're on: how far along you are, as far as is known.
+  // The bus you're on: how far along you are, as far as is known. Another way that starts with that same bus goes by it too.
   function rideBus(leg, key) {
-    var s = S.me[key];
-    return s && s.on ? { bus_id: S.ride[key] || null, along: s.at != null ? s.at : s.along } : null;
+    var s = S.me[key], at = s && s.on ? { s: s, bus: S.ride[key] } : leg.on ? aboard(leg) : null;
+    return at ? { bus_id: at.bus || null, along: at.s.at != null ? at.s.at : at.s.along } : null;
+  }
+  // You're on the bus this leg needs, by the trip that's followed: { s, bus }.
+  function aboard(leg) {
+    return S.trip && !tripOpen() ? onTrip(function () {
+      var at = stage(), s = at && at.s;
+      return s && !s.past && at.leg.patternKey === leg.patternKey && s.along < legRange(leg).alightAt - 100 && s.along > legRange(leg).boardAt - 100 ? { s: s, bus: S.ride[at.key] } : null;
+    }) : null;
   }
   function rideLive(leg, b) {
     var R = legRange(leg), left = R.g.stopAt.filter(function (a, i) { return i > R.board && i <= R.alight && a > b.along + 15; }).length;
@@ -1778,7 +1789,7 @@
     else if (o.riding != null) {
       var on = o.legs.filter(function (l) { return l.on; })[0], left = Math.max(0, on.arr - Math.floor(S.result.now));
       var s = S.me[legKey(o.legs.indexOf(on))] || {}, unsure = s.past || s.stuck;
-      main = t(s.past ? 'go.past' : 'go.off', { stop: stopName(on.alight) }); side = unsure ? '' : left < 1 ? t('time.now') : t('time.in', { time: whole(mins(left)) });
+      main = t(s.past ? 'go.past' : 'go.off', { stop: stopName(on.alight) }); side = unsure ? '' : left < 1 || (s.on && legRange(on).alightAt - (s.at != null ? s.at : s.along) < 60) ? t('time.now') : t('time.in', { time: whole(mins(left)) });
     } else if (o.waiting != null && !o.gone) {
       var nx = o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting];
       main = t('go.next', { route: nx.routeId, stop: stopName(nx.board) }); side = soon(nx.dep);
@@ -1829,7 +1840,7 @@
     S.ride[key] = b.bus_id;
     S.me[key] = { on: true, along: Math.max(R.boardAt, b.along || 0), t: Date.now() };
     S.depLeg = null;
-    follow();
+    follow(true);
     trackTrip(true);
     refreshView(); refreshMap(); body.scrollTop = 0;
   }
@@ -1871,7 +1882,7 @@
   }
   function tripBar(o) {
     return h('div', { class: 'trip-bar' }, saveButton(o),
-      (me.on && tripOpen()) || o.direct || o.done || (S.result.when && !startable(o)) || !('geolocation' in navigator) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { readySound(); startMe(false); follow(); renderPanel(); } },
+      (me.on && tripOpen()) || o.direct || o.done || (S.result.when && !startable(o)) || !('geolocation' in navigator) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { readySound(); startMe(false); follow(true); renderPanel(); } },
         t('trip.start')));
   }
 
@@ -1974,7 +1985,7 @@
       else if (i < R.alight && R.g.stopAt[i + 1] > from + 15) rows.push(h('li', { class: 'bus-here' }, busMark(leg.color), h('span', { text: t('ride.busHere') })));
     });
     out.push(h('ul', { class: 'progress' }, rows));
-    if (leg.on) out.push(h('button', { class: 'text-btn not-on', type: 'button', onClick: function () { notOn(key); } }, t('ride.notOn')));
+    if (leg.on && S.me[key] && S.me[key].on) out.push(h('button', { class: 'text-btn not-on', type: 'button', onClick: function () { notOn(key); } }, t('ride.notOn')));
     out.push(h('button', { class: 'st-others', type: 'button', onClick: function () { track('bus-list-opened', { route: leg.routeId }); S.depLeg = idx; renderPanel(); body.scrollTop = 0; } },
       t('step.others', { route: leg.routeId }), icon('chevron_right')));
     return out;
@@ -2576,7 +2587,7 @@
   // While a trip is followed the screen stays on: with it off the browser sleeps, and nobody would tell you to get off.
   var awake = null, audio = null;
   function stayAwake() {
-    var on = me.on && S.view === 'detail' || !!onTrip(stage);
+    var on = me.on && S.view === 'detail' || tripLive();
     if (on && !awake && navigator.wakeLock && document.visibilityState === 'visible') {
       awake = 'asked';
       navigator.wakeLock.request('screen').then(function (l) { awake = l; l.addEventListener('release', function () { awake = null; }); }, function () { awake = null; });
@@ -2680,11 +2691,16 @@
     });
     return best && best.off <= offRoad() ? best.along : null;
   }
-  /* ---------- the trip you're on ----------
-   * One trip is followed, from "Tell me when to get off", "I'm on it" or your location, until it's over, you stop it or start another. It goes on
-   * whatever screen is open: S.trip keeps its state, and onTrip() lets everything below see it as if it were the open one. */
   var PARTS = ['view', 'result', 'sel', 'ride', 'notOn', 'me'];
-  function follow() { S.trip = {}; PARTS.forEach(function (k) { S.trip[k] = S[k]; }); }
+  /* ---------- the trip you're on ----------
+   * One trip is followed until it's over, you stop it or start another. Asked for with a tap ("Tell me when to get off", "I'm on it") it stays yours,
+   * whatever else you look at; else it's the one that's open. It goes on whatever screen is open: S.trip keeps its state, and onTrip() lets everything
+   * below see it as if it were the open one. */
+  function follow(asked) {
+    var was = S.trip && S.view === 'detail' && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip : {}, o = S.result.all[S.sel];
+    S.trip = { asked: asked || was.asked || false, until: asked ? Date.now() + (Math.max(0, (o.leave || 0) - S.result.now) + 90) * 60000 : was.until || 0 };
+    PARTS.forEach(function (k) { S.trip[k] = S[k]; });
+  }
   function tripOpen() { return S.view === 'detail' && (!S.trip || (S.result === S.trip.result && S.sel === S.trip.sel)); }
   function onTrip(fn) {
     if (!S.trip || tripOpen()) return fn();
@@ -2705,8 +2721,14 @@
     });
     return out;
   }
-  // The open trip is the one that's followed, unless you're on another one's bus.
-  function followOpen() { if (S.view === 'detail' && me.on && (tripOpen() || !onTrip(stage))) follow(); }
+  // Are you part-way through it, or was it asked for and is it still to come?
+  function tripLive() {
+    if (!S.trip) return false;
+    if (onTrip(stage)) return true;
+    return S.trip.asked && Date.now() < S.trip.until && !onTrip(underWay);
+  }
+  // The open trip is the one that's followed, unless another one is under way or was asked for.
+  function followOpen() { if (S.view === 'detail' && me.on && (tripOpen() || !tripLive())) follow(); }
   function stopTrip() {
     onTrip(function () { Object.keys(S.me).forEach(function (k) { S.me[k] = { no: Date.now() }; delete S.ride[k]; }); });
     S.trip = null;
@@ -2725,6 +2747,9 @@
     // The next one only once you're off the one before, or out of touch so long that nobody could have seen you get off. The one you seemed to have
     // got off counts again: if you're riding on towards your stop, you hadn't.
     if (own && !idle) for (var n = cur >= 0 ? cur + 1 : Math.max(0, done); n < legs.length && (cur < 0 || legs[cur].s.gap); n++) {
+      // Not on the next one while the bus you were on is still right with you, and none of the next line is nearer.
+      var old = done >= 0 && n > done && busById(legs[done].s.bus), new_ = old && meAlong(legs[n].leg) != null && busAround(legs[n].R, meAlong(legs[n].leg));
+      if (old && Date.now() - old.heard < 60000 && MP.haversine(me.fix, old) < 400 && !(new_ && MP.haversine(me.fix, new_) < MP.haversine(me.fix, old))) continue;
       if (!gotOn(legs[n])) continue;
       legs.slice(0, n).forEach(function (x) { if (x.s.on || !x.s.done) { x.s = S.me[x.key] = { done: Date.now() }; delete S.ride[x.key]; } });
       cur = n;
@@ -2807,12 +2832,12 @@
     s.stuck = known && s.spot && now - s.spot.t > 10 * 60 * 1000;
 
     s.still = slow ? s.still || now : null;
-    var by = mine != null ? Math.abs(R.alightAt - mine) : Infinity, gone = own && slow && mine != null && busAt(b, R) != null && busAt(b, R) - mine > 400;
+    var by = mine != null ? Math.abs(R.alightAt - mine) : Infinity, gone = own && slow && mine != null && busAt(b, R) != null && busAt(b, R) - mine > 400 && MP.haversine(own, b) > 400;
     if (!gone) s.apart = 0; else if (s.apartAt !== b.place.t) { s.apart = (s.apart || 0) + 1; s.apartAt = b.place.t; }
     s.away = own && mine == null && !near ? s.away || now : null;
     // No location: the bus going past your stop, or turning back at the end of the line, is what there is to go by.
     s.gone = !own && b && b.heard > now - 90000 && (there != null ? busAt(b, R) > (R.alight === R.d.stops.length - 1 ? R.alightAt - 40 : R.alightAt + 60) : left < 300) ? s.gone || now : null;
-    var off = own && slow && (by <= 40 || MP.haversine(own, stop) <= 50 || (by <= 150 && !along && now - s.still > 90000) || (s.past && now - s.still > 10000) || (beyond && !along) || s.apart >= 2);
+    var off = own && slow && (by <= 40 || MP.haversine(own, stop) <= 50 || (by <= 150 && !along && now - s.still > 90000) || (s.past && !along && now - s.still > (b ? 10000 : 60000)) || (beyond && !along) || s.apart >= 2);
     if (off || slept || (s.away && now - s.away > 10 * 60 * 1000) || (s.gone && (!me.on || now - s.gone > 30000)) || (!known && s.eta && now > s.eta + 10 * 60 * 1000)) {
       S.me[x.key] = { done: now, past: s.past, bus: S.ride[x.key] || null, slept: slept };
       delete S.ride[x.key];
@@ -2834,13 +2859,13 @@
     followOpen();
     onTrip(function () { trackTrip(idle); });
     // Not the one on the screen: its times are kept up here, those of the open one when it's drawn.
-    if (idle && S.trip && !tripOpen() && !(S.view === 'results' && S.trip.result === S.result) && onTrip(stage)) {
+    if (idle && !tripOpen() && !(S.view === 'results' && S.trip.result === S.result) && tripLive()) {
       try { onTrip(function () { TR.retime(S.result, progress(), undefined, S.sel); }); } catch (e) { console.error(e); }
     }
   }
   // On the other screens: the trip you're on, a tap away.
   function tripStrip() {
-    var text = S.trip && !tripOpen() ? onTrip(function () { return rideText(); }) : null;
+    var text = !tripOpen() && tripLive() ? onTrip(function () { return rideText() || nextText(); }) : null;
     return text ? h('div', { class: 'me-card strip' }, h('button', { class: 'strip-go', type: 'button', onClick: openTheTrip }, icon('directions_bus'), h('span', { text: text }), icon('chevron_right')),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('trip.stop'), title: t('trip.stop'), onClick: function () { track('trip-stopped'); stopTrip(); renderPanel(); } }, icon('close'))) : null;
   }
@@ -2855,6 +2880,11 @@
     S.when = null; S.from = S.result.from; S.to = S.result.to; S.depLeg = null; S.editing = false;
     fromInput.value = pointName(S.from); toInput.value = pointName(S.to); closeSuggest(); syncClearButtons();
     retime(); renderPanel(); body.scrollTop = 0; setSheet('steps'); refreshMap();
+  }
+  // Before the first bus: which one, and when.
+  function nextText() {
+    var o = S.result.all[S.sel], b = firstBus(o);
+    return o.gone ? t('warn.over') : t('go.next', { route: b.routeId, stop: stopName(b.board) }) + ', ' + soon(o.dep);
   }
   // The trip in a line: how far to your stop, or the next bus. news: only what the steps don't say already.
   function rideText(news) {

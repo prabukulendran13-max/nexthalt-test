@@ -125,7 +125,7 @@
    *      miss(slack, ahead, bus, stop number, first) -> chance, aboard: { bus: id, i: the next stop's number },
    *      by: be there by this minute, instead of leaving as soon as you can after now,
    *      safe(bus, stop number, ahead) -> minutes early to be at the first stop, at least, if there's time for it,
-   *      need(bus, stop number, ahead, walk) -> with fewer than this to spare you'd have to run for it: never planned on, only mentioned (rush) }.
+   *      need(bus, stop number, ahead, walk) -> { run: with fewer minutes than this to spare it's never planned on, only mentioned (rush); calm: with fewer than this it's said that it's tight } }.
    *
    *   leave(bus, stop)  the best ways on from there: go to the destination, or walk to a stop and take another bus
    *   ride(bus, stop)   the best ways if you get on there: ride to any later stop, pay the fare, then leave()
@@ -303,7 +303,8 @@
       var cost = (by != null ? 0 : w.home * (spare - m)) + endCost(a, w) + w.early * m + y.cost + lost(c, y, p);
       if (!best || cost < best.cost) best = { cost: cost, m: m, p: p };
     }
-    return { cost: best.cost, leave: c.t - min - best.m, early: best.m, p: best.p, access: a, call: c, way: y, sig: y.sig, rush: !!R.q.need && spare < R.q.need(c.b, c.i, c.t - R.q.now, min) };
+    var need = R.q.need ? R.q.need(c.b, c.i, c.t - R.q.now, min) : { run: 0, calm: 0 };
+    return { cost: best.cost, leave: c.t - min - best.m, early: best.m, p: best.p, access: a, call: c, way: y, sig: y.sig, rush: spare < need.run, tight: min > 0.5 && spare < need.calm };
   }
 
   // When a way gets you there.

@@ -236,7 +236,7 @@
         leg.risk = { p: k.p, tight: tight(k, t, before && before.tight), unseen: unseen(k, t, before && before.unseen), why: k.why, stuck: k.stuck, last: k.last && R.q.full, arrive: k.arrive != null ? Math.round(k.arrive) : null, next: k.next ? { route: k.next.route, dep: Math.floor(k.next.t) } : null };
       });
       var st = t.start, doubt = null, held = was && was.doubt && sameBuses(0);
-      if (st && setOff == null && (unseen(st, t, held && was.doubt.unseen) || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
+      if (st && setOff == null && (unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
         doubt = { unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null };
       }
       return { kind: kind, sig: t.sig, trip: t, shape: t.shape, from: from, to: to, legs: legs, direct: false, transfers: buses.length - 1, routes: buses.map(function (l) { return l.routeId; }),
@@ -461,6 +461,7 @@
       // Your place is known: the walk is what's left of it. Another bus picked: its own connections, not those of the one before.
       var whole = o.shape;
       if (away != null && (res.when || away * 1.3 > Math.max(1200, 1.5 * (whole.access.m || 0)))) away = null;      // too far off to be on your way: this trip starts somewhere you aren't
+      if (away != null && away <= 50) away = 0;                      // within 50 m you're at it
       var s = away != null && whole.access.mode !== 'tuk' ? { access: Object.assign({}, whole.access, { min: away * 1.3 / E.W.speed, m: Math.round(away * 1.3) }), legs: whole.legs, egress: whole.egress } : whole;
       var first = s.legs[0], want = o.pick || o.first, stay = o.pick && !same(o.pick, o.first) ? null : shownIn(o), list = E.again(R, s, null, stay), keep = keepOf(o), x = null, setOff = null;
       function its(l) { return l.filter(function (a) { return same(a.call.b, want); })[0]; }
