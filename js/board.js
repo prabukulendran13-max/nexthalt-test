@@ -31,9 +31,10 @@
       var on = x.live ? P.match(road.map(function (b) { return { key: b.key, along: b.along, plate: b.reg, t: b.t, b: b }; }), x.starts, x.now, hour, traffic) : [];
       var pace = P.pace(on, hour, traffic), scale = P.scale(hour, traffic);
       function run(key, from, to, at) { return P.minutes({ key: key, from: from, to: to, hour: at, pace: pace, live: traffic, scale: scale }).mid; }
-      // The typical time of every piece of road added up is too little for a long ride: delays add up, and are rarely made good. 5 in 100 beyond the first
-      // ten minutes (170,000 rides of 30-31 Dec 2026: 2.6 minutes at 50, 4.8 at 100).
-      function long(m) { return m + 0.05 * Math.max(0, m - 10); }
+      // While the evening rush builds, a long ride takes more than its pieces' typical times added up: 5 in 100 beyond the first ten minutes. At every other hour
+      // it doesn't: with it, rides of 30 to 100 minutes were said a minute too long (700 rides not learnt from, 30-31 Dec 2026). To be looked at again after
+      // more ordinary evenings: it rests on one.
+      function long(m, h) { return h >= 15.75 && h < 18.75 ? m + 0.05 * Math.max(0, m - 10) : m; }
       // Minutes from the first stop to each stop, for a bus leaving about then (worked out once per quarter of an hour).
       function profile(key, leaves) {
         var q = Math.round((leaves - now) / 15), k = key + q, L = net.lines[key], p = pace, by = scale, here = traffic;
@@ -42,7 +43,7 @@
         var f = Math.max(0, Math.min(1, (q * 15 - 30) / 90)), what = { key: key, from: 0, at: L.at, hour: hour + q / 4, now: hour };
         if (prof[k]) return prof[k];
         var a = f < 1 ? P.along(Object.assign({ pace: p, live: here, scale: by }, what)) : null, b = f > 0 ? P.along(Object.assign({ pace: 1, live: null, scale: 1 }, what)) : null;
-        return prof[k] = L.at.map(function (m, i) { return i ? long(a ? a[i] * (1 - f) + (b ? b[i] * f : 0) : b[i] * f) : 0; });
+        return prof[k] = L.at.map(function (m, i) { return i ? long(a ? a[i] * (1 - f) + (b ? b[i] * f : 0) : b[i] * f, hour + q / 4) : 0; });
       }
 
       // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each. Until it has passed a stop
@@ -54,7 +55,7 @@
         while (i < at.length && at[i] < along - 40) i++;
         function ride(x) { return P.along({ key: key, from: x, at: at, hour: hour, pace: pace, live: traffic, scale: scale }); }
         var far = ride(along), near = ahead > along ? ride(ahead) : null, t = [];
-        at.forEach(function (m, n) { t.push(n < i ? null : Math.max(now + 0.05, t[n - 1] || 0, seen + long(near && m > ahead ? near[n] : far[n]))); });
+        at.forEach(function (m, n) { t.push(n < i ? null : Math.max(now + 0.05, t[n - 1] || 0, seen + long(near && m > ahead ? near[n] : far[n], hour))); });
         return { from: i, seen: seen, t: t };
       }
 

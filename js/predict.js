@@ -27,7 +27,8 @@
     turn: 8,                   // least minutes at the end of the line before it goes back
     kmMins: 3.5,               // minutes a kilometre for a bus, where nothing has been recorded
     pace: 1.2,                 // bus time / Google's driving time before looking at the buses out now (it was 1.0 to 1.4 on 29-30 Dec 2026)
-    pull: 300,                 // how hard the pace is pulled to that (or to 1, against usual bus times): worth this many minutes of driving
+    pull: 100,                 // how hard the pace is pulled to that (or to 1, against usual bus times): worth this many minutes of driving. (Less than the
+                               // 300 that suits a usual day by a hair: an evening 20 in 100 off the usual is then followed sooner.)
     outFor: 60,                // only buses that left in the last hour say how the road is now
     least: 8,                  // and only once they've covered this many minutes of driving
     trust: 0.3,                // weight of a bus on a road with no live reading, when other roads have one
