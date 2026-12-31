@@ -970,11 +970,13 @@
     if (S.result !== r || underWay()) return;
     // But not when its bus turns out not to run, and the next one is much later.
     var open = S.view === 'detail' ? r.all[S.sel] : null, at = open && r2.all.filter(function (o) { return o.kind === open.kind && o.sig === open.sig && !(r.guess && o.arrive > open.arrive + 15); })[0];
+    var going = open && open.told != null && !open.gone;             // on your way: the answer from where you began may not have your bus any more
+    if (going && (r2.when || !at)) return;
     var mine = S.trip && S.trip.result === r && S.trip.sel === S.sel && at ? S.trip : null;
     S.result = r2; r2.madeBlind = false; explain(r2); S.depLeg = null;
     S.sel = at ? at.id : r2.all.length ? 0 : -1; S.ride = {}; S.notOn = {}; S.me = {};
     if (mine) PARTS.forEach(function (k) { mine[k] = S[k]; });       // the trip that's followed is this one now
-    if (at) { at.opened = true; if (open.pick) { at.pick = open.pick; TR.retime(r2, null, at.id, at.id); } }
+    if (at) { at.opened = true; if (going) ['first', 'dep', 'leave', 'leaveAt', 'source', 'told', 'there'].forEach(function (k) { at[k] = open[k]; }); if (going && !open.pick) TR.retime(r2, null, null, at.id); if (open.pick) { at.pick = open.pick; TR.retime(r2, null, at.id, at.id); } }
     else if (open) { S.view = 'results'; toast(t('toast.changed'), 6000); }
     if (S.view === 'results' || S.view === 'detail') renderPanel();
     refreshMap({ keepView: true });
@@ -1302,7 +1304,7 @@
       keepTrip(S.from, S.to, S.when);
     } catch (e) {}
   }
-  // Part-way through a trip it's kept whole: planned again from the start it could be gone, once its first bus has stopped running for the day.
+  // Kept whole once it was time to leave: planned again from the start it could be gone, as its bus can't be reached from there any more.
   var OWN = ['kind', 'sig', 'shape', 'whole', 'from', 'to', 'legs', 'direct', 'transfers', 'routes', 'leave', 'leaveAt', 'arrive', 'mins', 'dep', 'first', 'source', 'fare', 'tukFare', 'tukM', 'walkM'];
   function keepTrip(from, to, when) {
       var o = S.result.all[S.sel], pre = S.sel + ':';
@@ -1313,7 +1315,7 @@
       };
       sessionStorage.setItem(TRIP_KEY, JSON.stringify({
         t: Date.now(), from: from, to: to, when: when, view: S.view, sig: o ? o.kind + ' ' + o.sig : null, pick: o ? o.pick || null : null, bus: o && o.first && !o.gone ? { first: o.first, dep: o.dep, leave: o.leave, leaveAt: o.leaveAt, source: o.source, told: o.told, there: o.there } : null, shape: o ? o.whole || o.shape : null,
-        own: o && underWay() ? OWN.reduce(function (z, k) { z[k] = o[k]; return z; }, {}) : null, ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
+        own: o && (underWay() || (S.view === 'detail' && !o.direct && !o.gone)) ? OWN.reduce(function (z, k) { z[k] = o[k]; return z; }, {}) : null, ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
       }));
   }
   function restoreTrip() {
@@ -1334,9 +1336,18 @@
       var o = S.result.all.filter(function (x) { return x.kind + ' ' + x.sig === saved.sig; })[0];
       // Part-way through it, the trip itself is what matters, even if it would no longer be suggested from the start.
       var on = Object.keys(saved.me || {}).some(function (k) { return saved.me[k].on || saved.me[k].done; });
-      if (on && saved.own) {
-        o = Object.assign({ id: 0, later: [], next: [], why: [], kinds: [], doubt: null, gone: false, known: true }, saved.own);
-        S.when = null; Object.assign(S.result, { all: [o], when: null, ahead: 0, over: null, dead: null, stroll: null, needs: null, guess: false }); syncWhen();
+      var own = saved.own && Object.assign({ id: 0, later: [], next: [], why: [], kinds: [], doubt: null, gone: false, known: true }, saved.own), plan = S.result;
+      var alone = { all: [own], when: null, ahead: 0, over: null, dead: null, stroll: null, needs: null, guess: false };
+      if (on && own) {
+        o = own; S.when = null; Object.assign(plan, alone); syncWhen();
+      // Not on a bus yet: the very trip that was open, as long as it can still be made. (From where it began it may be too late for today's last bus.)
+      } else if (own && o && !saved.when === !plan.when) Object.assign(o, own, { id: o.id, kinds: o.kinds, why: o.why });
+      else if (own && !saved.when && saved.bus && (!plan.when || saved.bus.told != null)) {
+        Object.assign(own, saved.bus, { opened: true });
+        var r1 = Object.assign({}, plan, alone); TR.retime(r1, null, null, 0);
+        if (own.gone) { if (!o) return; }
+        else if (plan.when) { o = own; S.when = null; Object.assign(plan, alone); syncWhen(); }
+        else { o = own; own.id = plan.all.length; plan.all.push(own); }
       } else if (saved.shape && (on || o)) o = TR.keep(S.result, o, saved.shape, saved.sig) || o;
       if (!o) return;
       S.sel = o.id;
@@ -1344,7 +1355,7 @@
       back(saved.ride, S.ride); back(saved.notOn, S.notOn); back(saved.me, S.me);
       if (saved.pick && !on) { o.pick = saved.pick; TR.retime(S.result, null, o.id); }      // the bus you'd chosen
       // The bus you were going for, and that you may be on your way to it.
-      else if (saved.bus && !on) { Object.assign(o, saved.bus); o.opened = true; }
+      else if (saved.bus && !on && !saved.when === !S.result.when) { Object.assign(o, saved.bus); o.opened = true; }
       S.view = 'detail';
       if (on || saved.asked) follow(saved.asked);
       if (on) keepTrack(true);
@@ -1824,7 +1835,7 @@
     live.highlight = o.direct ? null : followedBus(o);
     highlightBus();
     if (S.depLeg != null && o.legs[S.depLeg]) return renderDepartures(o, S.depLeg);
-    append(body, [headOf(o), liveNote(), S.result.loose ? h('div', { class: 'live-note' }, icon('info'), t('note.loose')) : null, tripNotice([o]), meCard(o), steps(o), hintOf(o), lastBack(o), h('div', { class: 'spacer' }), tripBar(o)]);
+    append(body, [headOf(o), liveNote(), S.result.loose ? h('div', { class: 'live-note' }, icon('info'), t('note.loose')) : null, tripNotice([o]), meCard(o)].concat(o.wrong || offRoute(o) ? [] : [steps(o), hintOf(o), lastBack(o)]).concat([h('div', { class: 'spacer' }), tripBar(o)]));
   }
 
   // When to go, when you'd arrive, what it costs, and one later (or sooner) choice.
@@ -2024,7 +2035,7 @@
     if (leg.source === 'live') {
       var b = busByReg(leg.bus.reg), n = b ? R.g.stopAt.filter(function (a, i) { return i <= R.board && a > b.along + 15; }).length : 0;
       var ago = b ? (Date.now() - (b.place ? b.place.t : b.heard)) / 60000 : 0;
-      text = b && b.place && b.place.stuck >= 8 && n ? t('live.stuck', { time: whole(mins(b.place.stuck)), stops: t('stops', { n: n }) }) : ago > 1.7 ? t(n ? 'live.lost' : 'live.lostNear', { time: whole(mins(ago)), stops: t('stops', { n: n }), when: soon(leg.dep) }) : b && Math.abs(R.boardAt - b.along) <= 40 ? t(((S.result.all[S.sel] || {}).doubt || {}).just ? 'live.due' : 'live.here') : n ? t(leg.dep <= S.result.now ? 'live.dueNow' : 'live.in', { when: soon(leg.dep), stops: t('stops', { n: n }) }) : t('live.near', { when: soon(leg.dep) });
+      text = b && b.place && b.place.stuck >= 8 && n ? t('live.stuck', { time: whole(mins(b.place.stuck)), stops: t('stops', { n: n }) }) : ago > 1.7 ? t(n ? 'live.lost' : 'live.lostNear', { time: whole(mins(ago)), stops: t('stops', { n: n }), when: soon(leg.dep) })  : b && b.leaving && R.board === 0 ? t('live.leavingNow') : b && Math.abs(R.boardAt - b.along) <= 40 ? t(((S.result.all[S.sel] || {}).doubt || {}).just ? 'live.due' : 'live.here') : n ? t(leg.dep <= S.result.now ? 'live.dueNow' : 'live.in', { when: soon(leg.dep), stops: t('stops', { n: n }) }) : t('live.near', { when: soon(leg.dep) });
       return h('div', { class: 'st-sub live ok' }, h('span', { text: text }));
     }
     if (S.result.when && leg.due != null) text = t('word.' + leg.source) + (R.board === 0 ? '' : ': ' + t('live.setsOff', { stop: stopName(R.d.stops[0]), time: clock(leg.due), here: clock(leg.dep) }));
@@ -2544,12 +2555,12 @@
     var h = (live.hist[b.bus_id] || []).filter(function (x) { return x.dir === b.direction_id && now - x.t < 6 * 60 * 1000; });
     var prev = h[h.length - 1];
     if (prev && prev.t === b.timestamp) {   // the same reading as last time
-      b.dir = d; b.along = prev.along; b.off = prev.off; b.wrongWay = prev.wrongWay; b.atStart = !!prev.atStart;
+      b.dir = d; b.along = prev.along; b.off = prev.off; b.wrongWay = prev.wrongWay; b.atStart = !!prev.atStart; b.leaving = !!prev.leaving;
       return;
     }
     var pr = pickAlong(g, alongCands(g, b), prev, b.timestamp);
     b.dir = d; b.along = pr.along; b.off = pr.off;
-    b.atStart = waitingAt(b, net.stops[d.route.dirs[d.key].stops[0]]);
+    b.atStart = waitingAt(b, net.stops[d.route.dirs[d.key].stops[0]]); b.leaving = !b.atStart && !!live.wait[b.bus_id];
     // Lanka Metro sometimes gives a bus its next trip's direction before it reaches the end of
     // the line (this morning a CM04 drove 6 km the wrong way for its label). A bus seen going
     // backwards is left out of all times until it moves forward again.
@@ -2557,7 +2568,7 @@
     b.wrongWay = !b.atStart && !!prev && (sure ? pr.back > 150 || (prev.wrongWay && pr.back > -30) : prev.wrongWay);
     if (!sure && prev && pr.back > 0) { b.along = prev.along; live.hist[b.bus_id] = h; return; }             // beside it, and nothing learnt about how far along
     h = h.filter(function (x) { return x.along <= b.along + 50; });
-    h.push({ t: b.timestamp, along: b.along, off: b.off, lat: b.lat, lng: b.lng, dir: b.direction_id, unsure: !!pr.unsure, wrongWay: b.wrongWay, atStart: b.atStart });
+    h.push({ t: b.timestamp, along: b.along, off: b.off, lat: b.lat, lng: b.lng, dir: b.direction_id, unsure: !!pr.unsure, wrongWay: b.wrongWay, atStart: b.atStart, leaving: b.leaving });
     live.hist[b.bus_id] = h;
   }
 

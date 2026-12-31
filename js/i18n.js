@@ -14,6 +14,7 @@
   var D = {};
 
   D.en = {
+    "live.leavingNow": "Live: leaving now",
     "toast.newPlan": "New plan, from where you are now",
     "toast.other": "You're on the {route}. New plan: get off at {stop}.",
     "toast.nextStop": "the next stop",
@@ -452,6 +453,7 @@
   };
 
   D.si = {
+    "live.leavingNow": "සජීවී: දැන් පිටත් වෙමින් සිටී",
     "toast.newPlan": "නව සැලැස්මක්, ඔබ දැන් සිටින තැන සිට",
     "toast.other": "ඔබ සිටින්නේ {route} බසයේය. නව සැලැස්ම: {stop} හිදී බසින්න.",
     "toast.nextStop": "ඊළඟ නැවතුම",
@@ -899,6 +901,7 @@
   };
 
   D.ta = {
+    "live.leavingNow": "நேரலை: இப்போது புறப்படுகிறது",
     "toast.newPlan": "புதிய திட்டம், நீங்கள் இப்போது இருக்கும் இடத்திலிருந்து",
     "toast.other": "நீங்கள் {route} இல் இருக்கிறீர்கள். புதிய திட்டம்: {stop} இல் இறங்குங்கள்.",
     "toast.nextStop": "அடுத்த நிறுத்தம்",

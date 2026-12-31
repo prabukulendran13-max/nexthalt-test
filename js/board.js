@@ -24,7 +24,7 @@
     /* x: { now, day (both ms), starts: { key: [{ t (ms), plate }] }, traffic: { key: [seconds per equal section] },
      *      usual: { key: true } for lines whose departure times are a usual day's, not today's,
      *      loose: { key: true } for lines whose buses for that day aren't settled yet (some of those trips won't run),
-     *      live: [{ reg, key, along, atStart, t (ms, when it was there), still (minutes), stuck (minutes in one spot part-way) }] or null when there are no live buses } */
+     *      live: [{ reg, key, along, atStart, leaving (it has moved off but is still by its first stop), t (ms, when it was there), still (minutes), stuck (minutes in one spot part-way) }] or null when there are no live buses } */
     function build(x) {
       var hour = (x.now - x.day) / 3600000, now = (x.now - x.day) / MIN, traffic = x.traffic || {}, out = [], prof = {};
       var live = x.live || [], road = live.filter(function (b) { return !b.atStart; });
@@ -59,7 +59,11 @@
         if (o.start) (gone[b.key] = gone[b.key] || []).push(o.start);
         coming[b.reg] = { route: L.route, key: b.key, min: left < END ? -(b.still || 0) : seen - now + run(b.key, b.along, L.length - END / 2, hour) };
         if (left < END || stuck(b.stuck) === 1) return;                            // it has arrived; or it's parked
-        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: stuck(b.stuck), why: stuck(b.stuck) ? 'stuck' : null, stuck: b.stuck || 0, along: b.along, still: b.still || 0 }, from(b.key, b.along, seen)));
+        var r = from(b.key, b.along, seen);
+        // Moved off, but still within 350 m of its first stop: buses circle in the terminal, stop at the exit or settle down again (22 of 248 were still there
+        // 3 minutes later, 30-31 Dec 2026). It's due there now and may have just gone; it has gone once it's out.
+        if (b.leaving) for (; r.from > 0;) r.t[--r.from] = now + 0.05;
+        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: stuck(b.stuck), why: stuck(b.stuck) ? 'stuck' : null, stuck: b.stuck || 0, along: b.along, still: b.still || 0 }, r));
       });
 
       // A bus's first trip of the day, as long as that bus isn't in sight anywhere. (Once it is, it has left or it's standing somewhere: no longer unknown.)

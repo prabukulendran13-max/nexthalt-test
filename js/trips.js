@@ -84,7 +84,7 @@
         live = [];
         L.buses.forEach(function (b) {
           var p = b.place !== undefined ? b.place : b.dir && !b.wrongWay && (b.off <= 150 || b.atStart) && b.state !== 'depot' ? { along: b.along, t: b.heard, stuck: 0 } : null;
-          if (p && now - p.t < KNOWN) live.push({ reg: b.registration_number, key: b.dir.route.id + ':' + b.dir.key, along: p.along, atStart: b.atStart, t: p.t, still: b.stillFor / MIN, stuck: p.stuck });
+          if (p && now - p.t < KNOWN) live.push({ reg: b.registration_number, key: b.dir.route.id + ':' + b.dir.key, along: p.along, atStart: b.atStart, leaving: b.leaving, t: p.t, still: b.stillFor / MIN, stuck: p.stuck });
         });
         if (!live.length && !L.buses.some(function (b) { return now - b.heard < KNOWN; })) live = null;
       }
@@ -219,7 +219,8 @@
           return;
         }
         var line = net.lines[l.key], r = routes[l.route], dep = l.on ? null : Math.max(Math.floor(l.dep), now), prev = legs[legs.length - 1];
-        if (dep != null && at > dep) { if (prev) prev.arr = dep; at = dep; }       // a connection kept though it may just be missed: said in its warning
+        // A connection kept though it may just be missed, by two minutes at most: said in its warning. The times on the screen still never run backwards.
+        if (dep != null && at > dep) { for (var q = legs.length - 1; q >= 0 && legs[q].arr > dep; q--) { legs[q].arr = dep; if (legs[q].type !== 'bus') legs[q].dep = Math.min(legs[q].dep, dep); } at = dep; }
         var arr = Math.max(i === n - 1 ? Math.round(l.arr) : Math.floor(l.arr), (dep || 0) + 1);
         legs.push({ type: 'bus', routeId: l.route, patternKey: l.key, color: r.color, loop: false, board: l.board, alight: l.alight, i: l.i, j: l.j,
           stopIds: line.stops.slice(l.i, l.j + 1), polylines: r.dirs[l.dir].poly.slice(l.i, l.j), m: line.at[l.j] - line.at[l.i], fare: l.fare,
@@ -547,7 +548,7 @@
         var left = away != null ? away * 1.3 / E.W.speed : Math.max(0, walk - Math.max(0, w.now - (told != null ? Math.min(told, o.leaveAt) : o.leaveAt))), time = bus.t[first.i] - w.now;
         if (away == null || reckon || left <= time + 1) {
           var then = E.again(R, { access: Object.assign({}, s.access, { min: Math.min(left, Math.max(0, time - 0.01)) }), legs: s.legs, egress: s.egress }, null, stay), it = its(then);
-          if (it && (!mine || it.cost <= best(then).cost + R.w.stay)) { mine = it; setOff = o.leave; there = away == null || reckon; }
+          if (it && (!mine || it.cost <= best(then).cost + R.w.stay)) { mine = it; setOff = Math.min(o.leave, Math.floor(w.now)); there = away == null || reckon; }
         }
       }
       x = mine && (setOff != null || o.pick || mine.cost <= low.cost + R.w.stay) ? mine : low;
@@ -576,11 +577,11 @@
         keep.moved = { why: 'over', route: o.routes[0], at: w.now }; keep.kinds = []; keep.pick = null;
       }
       // On your way there, or there already: no more "leave by", only when the bus comes.
-      if (setOff == null && away != null && !res.when && (away < 80 || away * 1.3 / E.W.speed < walk - 2)) setOff = o.leave;
+      if (setOff == null && away != null && !res.when && (away < 80 || away * 1.3 / E.W.speed < walk - 2)) setOff = Math.min(o.leave, Math.floor(w.now));
       var d = dress(R, x, E.again(R, shape || s), res.from, res.to, o.kind, o, setOff);
       if (!shape) d.shape = whole;
-      if (setOff != null) {                                         // the walk is still told as the whole of it
-        if (o.legs[0].type !== 'bus') { d.legs[0].mins = o.legs[0].mins; d.legs[0].arr = Math.min(d.dep, d.legs[0].dep + d.legs[0].mins); }
+      if (setOff != null) {                                         // the walk is still told as the whole of it, until you're at the stop
+        if (o.legs[0].type !== 'bus' && d.legs[0].type !== 'bus') { d.legs[0].mins = o.legs[0].mins; d.legs[0].arr = Math.min(d.dep, d.legs[0].dep + d.legs[0].mins); }
       }
       var still = o.first && same(d.first, o.first);
       Object.assign(o, { safer: null, hurry: null }, d, keep);
