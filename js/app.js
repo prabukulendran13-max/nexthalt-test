@@ -1189,8 +1189,19 @@
   }
   function tripNotice(trips) {
     var base = S.result.when ? S.result.when.day : TT.dayStart(Date.now()), found = null;
-    trips.forEach(function (o) { o.legs.forEach(function (l) { if (l.type === 'bus' && !found && l.dep != null) found = noticeAt(l.patternKey, l.i, base + l.dep * 60000); }); });
+    trips.forEach(function (o) { o.legs.forEach(function (l) { if (l.type === 'bus' && !found && l.dep != null) found = noticeAt(l.patternKey, l.i, base + l.dep * 60000) || leftOut(l.patternKey, base + l.dep * 60000); }); });
     return noticeCard(found);
+  }
+  // The trip starts or ends by a stop its line leaves out at that hour: say why it isn't used.
+  function leftOut(key, ms) {
+    return (window.METRO_DATA.notices || []).filter(function (n) {
+      return n.keys.indexOf(key) >= 0 && ms >= n.from && ms < n.to && (n.skip || []).some(function (id) { return [S.result.from, S.result.to].some(function (p) { return p && MP.haversine(p, net.stops[id]) < 600; }); });
+    })[0];
+  }
+  // What's wrong on a line now or later today; at one of its stops: what leaves that stop out.
+  function lineNotice(key, id, day) {
+    var now = Date.now();
+    return (window.METRO_DATA.notices || []).filter(function (n) { return n.keys.indexOf(key) >= 0 && now < n.to && n.from < day + DAY_MS && n.to > day && (!id || (n.skip || []).indexOf(id) >= 0); })[0];
   }
   function fewNote(id, n, day) {
     var a = TT.count(id, n), b = TT.count(id, 0);
@@ -2134,12 +2145,12 @@
     var key = legKey(idx), R = legRange(leg), ride = leg.on ? rideBus(leg, key) : null, out = [], b = busByReg(leg.source === 'live' && leg.bus.reg);
     if (b && !leg.on && R.boardAt - b.along > 40) out.push(h('h4', { text: t('step.where') }), approach(leg, b, R));
     out.push(h('h4', { text: t('step.stops') }));
-    var rows = [], from = leg.on ? ride && ride.along : null;
+    var rows = [], from = leg.on ? ride && ride.along : null, k = R.board - 1, seq = leg.stopIds.map(function (id) { return k = R.d.stops.indexOf(id, k + 1); });      // seq: which stops of the line (closed ones aren't among them)
     // On the bus: where it is and what's still to come. The stops behind you are no use any more.
     leg.stopIds.forEach(function (id, n) {
-      var i = R.board + n, a = R.g.stopAt[i], passed = from != null && a <= from + 15, here = passed && from - a <= 30;
+      var i = seq[n], a = R.g.stopAt[i], passed = from != null && a <= from + 15, here = passed && from - a <= 30;
       if (!passed || here) rows.push(h('li', { class: (here ? 'bus-here' : '') + (i === R.board || i === R.alight ? ' key' : '') }, h('span', { class: 'o', 'aria-hidden': 'true' }), h('span', { text: here ? t('ride.busAt', { stop: stopName(id) }) : stopName(id) })));
-      else if (i < R.alight && R.g.stopAt[i + 1] > from + 15) rows.push(h('li', { class: 'bus-here' }, busMark(leg.color), h('span', { text: t('ride.busHere') })));
+      else if (i < R.alight && R.g.stopAt[seq[n + 1]] > from + 15) rows.push(h('li', { class: 'bus-here' }, busMark(leg.color), h('span', { text: t('ride.busHere') })));
     });
     out.push(h('ul', { class: 'progress' }, rows));
     if (leg.on && S.me[key] && S.me[key].on) out.push(h('button', { class: 'text-btn not-on', type: 'button', onClick: function () { notOn(key); } }, t('ride.notOn')));
@@ -2284,6 +2295,7 @@
     if (s.over) append(body, h('div', { class: 'live-note' }, icon('schedule'), t('stop.over')));
     var told = {};
     lines.forEach(function (x) { if (!told[x.route]) { told[x.route] = true; append(body, fewNote(x.route, Math.max(0, TR.daysTo({ day: day })), day)); } });
+    if (isToday || s.over) lines.forEach(function (x) { append(body, noticeCard(lineNotice(x.key, x.pole, today))); });
     lines.forEach(function (x) {
       var list = TR.calls(x.key, x.i, day).filter(function (c) { return !isToday || c.dep >= now; }), key = x.id, open = !!s.open[key];
       if (list.length) any = true;
@@ -2329,6 +2341,7 @@
         class: 'chip-btn', type: 'button',
         onClick: function () { S.routeDir = other; renderPanel(); refreshMap(); }
       }, icon('swap_vert'), t('route.flip'))) : null,
+      noticeCard(lineNotice(r.id + ':' + dir, null, midnight())),
       h('div', { class: 'section-head' }, h('h2', { text: t('route.stopsTitle', { to: dirTo(r.id, dir) }) })),
       h('ol', { class: 'stop-list', style: '--c:' + r.color }, ids.map(function (id) {
         // Other routes stopping within 80 m (either side of the road): where you can change.

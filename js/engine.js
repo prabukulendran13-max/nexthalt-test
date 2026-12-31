@@ -190,7 +190,7 @@
     var all = CALLS.get(buses);
     if (all && all.of === buses.length) return all;
     all = [];
-    buses.forEach(function (b) { var l = net.lines[b.key]; for (var i = b.from; i < b.t.length; i++) all.push({ t: b.t[i], b: b, i: i, line: l, stop: l.stops[i] }); });
+    buses.forEach(function (b) { var l = net.lines[b.key]; for (var i = b.from; i < b.t.length; i++) if (!b.out || !b.out[i]) all.push({ t: b.t[i], b: b, i: i, line: l, stop: l.stops[i] }); });      // out: stops it leaves out
     all.sort(function (x, y) { return y.t - x.t || y.i - x.i; });
     all.of = buses.length;
     CALLS.set(buses, all);
@@ -387,7 +387,7 @@
       var s = L[n], line = net.lines[s.key], stop = line.stops[s.i], list = [], all = R.every[stop] || [];
       R.buses.forEach(function (b) {
         var mine = n === 0 && on;
-        if (b.key !== s.key || b.t[s.j] == null || (mine ? b.id !== on : s.i < b.from || b.t[s.i] == null || b.t[s.i] < q.now)) return;
+        if (b.key !== s.key || b.t[s.j] == null || (b.out && (b.out[s.j] || (!mine && b.out[s.i]))) || (mine ? b.id !== on : s.i < b.from || b.t[s.i] == null || b.t[s.i] < q.now)) return;
         var off = null, arr = b.t[s.j];
         if (!next && q.by != null && arr + endMin(shape.egress, w) > q.by) return;
         if (!next) off = { cost: ending(q, w, b, s.j, shape.egress), sig: '', rides: 0, walk: { to: null, end: shape.egress } };

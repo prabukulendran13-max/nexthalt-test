@@ -61,9 +61,18 @@
       var from = 180, id = [when.day, Object.keys(even || {}), Object.keys(guess), Object.keys(loose), D.routes.map(function (r) { return TT.read(r.id, ahead); })].join();
       if (dayKept && dayKept.id === id) return dayKept.w;           // the same question a moment later: nothing about that day has changed
       var w = board.build({ now: when.day + from * MIN, day: when.day, starts: starts, usual: guess, loose: loose, traffic: {}, live: null });
-      dayKept = { id: id, w: w };
+      dayKept = { id: id, w: leaveOut(w, when.day) };
       w.usual = !known; w.loose = any ? loose : null; w.ahead = ahead;
       w.end = w.reduce(function (a, b) { return Math.max(a, b.t[b.t.length - 1] || 0); }, 0);
+      return w;
+    }
+
+    // Stops a line leaves out for some hours, for closed roads (data.js, notices): its buses can't be got on or off there then.
+    function leaveOut(w, day) {
+      (D.notices || []).forEach(function (n) { (n.skip || []).forEach(function (id) { n.keys.forEach(function (key) {
+        var i = net.lines[key] ? net.lines[key].stops.indexOf(id) : -1;
+        if (i >= 0) w.forEach(function (b) { var ms = day + b.t[i] * MIN; if (b.key === key && b.t[i] != null && ms >= n.from && ms < n.to) (b.out = b.out || {})[i] = true; });
+      }); }); });
       return w;
     }
 
@@ -91,6 +100,7 @@
       }
       var w = board.build({ now: now, day: day, starts: starts, usual: guess, loose: loose, traffic: traffic, live: live });
       if (at && at.along != null && !at.bus) w.push(Object.assign({ id: 'you', key: at.key, reg: null, live: true, source: 'live', ghost: 0 }, w.at(at.key, at.along, at.seen ? (at.seen - day) / MIN : w.now)));
+      leaveOut(w, day);
       w.usual = !known && !live; w.loose = loose;
       w.forEach(function (b) { b.now = w.now; });
       w.end = w.reduce(function (a, b) { return Math.max(a, b.t[b.t.length - 1] || 0); }, 0);   // when the last bus gets in
@@ -245,7 +255,7 @@
         if (dep != null && at > dep) { for (var q = legs.length - 1; q >= 0 && legs[q].arr > dep; q--) { legs[q].arr = dep; if (legs[q].type !== 'bus') legs[q].dep = Math.min(legs[q].dep, dep); } at = dep; }
         var arr = Math.max(i === n - 1 ? Math.round(l.arr) : Math.floor(l.arr), (dep || 0) + 1);
         legs.push({ type: 'bus', routeId: l.route, patternKey: l.key, color: r.color, loop: false, board: l.board, alight: l.alight, i: l.i, j: l.j,
-          stopIds: line.stops.slice(l.i, l.j + 1), polylines: r.dirs[l.dir].poly.slice(l.i, l.j), m: line.at[l.j] - line.at[l.i], fare: l.fare,
+          stopIds: line.stops.slice(l.i, l.j + 1).filter(function (id, n) { return !(l.bus.out && l.bus.out[l.i + n]); }), polylines: r.dirs[l.dir].poly.slice(l.i, l.j), m: line.at[l.j] - line.at[l.i], fare: l.fare,
           dep: dep, arr: arr, wait: dep == null ? 0 : dep - at, on: l.on, source: l.bus.source, how: l.bus.how || null, due: l.bus.due != null ? l.bus.due : null, bus: { id: l.bus.id, reg: l.bus.reg } });
         at = arr; count++;
       });
@@ -735,7 +745,7 @@
 
     // The buses of one line still to call at one of its stops, soonest first: the same ones the trips go by. day: another day's, all of them.
     function calls(key, i, day, res) {
-      return (day != null ? allOf(day) : (res && res.buses) || last || world()).filter(function (b) { return b.key === key && b.t[i] != null && b.from <= i && b.ghost < 0.5; })
+      return (day != null ? allOf(day) : (res && res.buses) || last || world()).filter(function (b) { return b.key === key && b.t[i] != null && b.from <= i && b.ghost < 0.5 && !(b.out && b.out[i]); })
         .map(function (b) { return { id: b.id, reg: b.reg, dep: b.t[i], source: b.source, any: i === 0 && b.how === 'waiting' && b.due < b.now ? b.due : null }; }).sort(function (a, b) { return a.dep - b.dep; })
         .filter(function (b, n, all) { var p = all[n - 1]; return !p || b.source === 'live' || p.source === 'live' || Math.floor(b.dep) !== Math.floor(p.dep); });      // two in the same minute read as one
     }
