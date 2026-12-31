@@ -477,14 +477,19 @@
   function money(t) { return t.fare + t.tukFare; }
   function risk(t) { return t.risks.reduce(function (a, r) { return Math.max(a, r.p); }, 0); }
   function buses(t) { return t.legs.filter(function (l) { return l.type === 'bus'; }).map(function (l) { return l.bus.id; }).join('>'); }
+  // When it gets there: with the earlier bus at a change if that's the likelier (likely, see choose() and trips.js), as the screen says.
+  function there(t) { return t.likely != null ? t.likely : t.arrive; }
+  // The chance that every change works out, the first bus left aside: that one is the same for all that start with it.
+  function caught(t) { return t.risks.reduce(function (a, r) { return a * (1 - r.p); }, 1); }
   var TASTES = [          // of: smaller is better; felt: the difference you'd notice; worth: how much more it may cost, all things counted
-    { what: 'sooner', of: function (t) { return t.arrive; }, felt: 8, w: { home: 1, early: 1, walk: 1.2, change: 3, rupees: 60, late: 1, risky: 0.2 }, when: function (t, q) { return q.by == null; } },      // with a change that may fail, 1 in 5: said on its line
+    { what: 'sooner', of: there, felt: 8, w: { home: 1, early: 1, walk: 1.2, change: 3, rupees: 60, late: 1, risky: 0.2 }, when: function (t, q) { return q.by == null; } },      // with a change that may fail, 1 in 5: said on its line
     { what: 'later', of: function (t) { return -t.leave; }, felt: 10, w: { before: 1, overdue: 2, early: 1, walk: 1.2, change: 3, rupees: 60, late: 1 }, when: function (t, q) { return q.by != null; } },
     { what: 'changes', of: function (t) { return t.changes; }, felt: 1, worth: 45, w: { change: 45 }, when: function (t) { return t.changes > 0; } },
     { what: 'walk', of: function (t) { return t.walkM; }, felt: 300, worth: 25, w: { walk: 10 }, when: function (t) { return t.walkM > 300; } },
     { what: 'cheaper', of: money, felt: 50, w: { rupees: 4 }, when: function (t) { return money(t) > 150; },
       // The very same buses with a long walk more to save a few rupees: nobody's idea of cheaper.
-      ok: function (t, top) { return buses(t) !== buses(top) || t.walkM <= top.walkM + 300; } },
+      // And a kilometre more for fifty rupees isn't either.
+      ok: function (t, top) { var more = t.walkM - top.walkM; return more <= 300 || (buses(t) !== buses(top) && more <= 300 + 5 * (money(top) - money(t) - 50)); } },
     { what: 'safer', of: risk, felt: 0.2, worth: 30, w: { late: 10, stranded: 200, risky: 0.03 }, when: function (t) { return risk(t) >= 0.2; },
       // Only if it gets you there well before the first trip would after a missed change: else the first is no gamble.
       ok: function (t, top, q) { return top.risks.some(function (r) { return r.p >= 0.2 && (r.last || r.arrive > (q && q.by != null ? q.by : t.arrive + 8)); }); } }
@@ -510,6 +515,7 @@
     if (quick) return out;
     // The first trip's own "maybe": when it gets there if an earlier bus at a change, one that can't be counted on, is caught after all.
     var hope = top.changes ? again(riskier(0.6), top.shape).filter(function (z) { return z.call.b === top.first; }).map(function (z) { return write(R, z); })[0] : null;
+    if (hope && !by && hope.arrive <= top.arrive - 8 && caught(hope) >= 0.5) top.likely = hope.arrive;
     function riskier(p) { return Object.assign({}, R, { w: Object.assign({}, R.w, { risky: p }) }); }
     TASTES.forEach(function (k) {
       if (!k.when(top, R.q)) return;
@@ -524,7 +530,7 @@
           var y = write(R, z), better = k.of(top) - k.of(y);
           if (bold !== R) {
             // Riskier than would be planned on: only if it's there before the first trip's own "maybe", or a good deal surer than that; and never as the first.
-            if ((y.sig === top.sig && y.first === top.first) || (hope && y.arrive >= hope.arrive - 1 && y.sure < hope.sure + 0.1)) return;
+            if ((y.sig === top.sig && y.first === top.first) || (hope && y.arrive >= hope.arrive - 1 && caught(y) < caught(hope) + 0.1)) return;
             y.bold = !again(R, shape).some(function (q) { return q.call.b === y.first && buses(write(R, q)) === buses(y); });
           }
           var worth = k.what === 'cheaper' ? better / R.w.rupees : k.what === 'changes' && y.changes ? 25 : k.worth || Math.min(40, 10 + better);
@@ -553,7 +559,7 @@
     // change no later than the first, for about what that time is worth. Then it is the first.
     var win = by ? null : out.slice(1).filter(function (t) {
       var worst = t.risks.reduce(function (m, r) { return r.last || r.arrive == null ? Infinity : Math.max(m, r.arrive); }, t.arrive);
-      var saved = top.arrive - t.arrive;                      // an hour sooner is worth a longer walk than ten minutes
+      var saved = there(top) - t.arrive;                      // an hour sooner is worth a longer walk than ten minutes
       return !t.bold && t.leave >= top.leave - 1 && saved >= 10 && worst <= top.arrive + 1 && money(t) - money(top) <= saved * R.w.rupees && t.walkM <= top.walkM + 300 + 15 * (saved - 10);
     }).sort(function (a, b) { return a.arrive - b.arrive; })[0];
     if (win) {
@@ -582,7 +588,7 @@
     return out;
   }
 
-  var api = { W: W, network: network, search: search, again: again, write: write, choose: choose, gain: gain, risk: risk, fare: fare, between: between, missChance: missChance, haversine: haversine, above: above, endCost: endCost, walking: walking };
+  var api = { W: W, network: network, search: search, again: again, write: write, choose: choose, gain: gain, risk: risk, caught: caught, fare: fare, between: between, missChance: missChance, haversine: haversine, above: above, endCost: endCost, walking: walking };
   root.Engine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

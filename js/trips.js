@@ -19,7 +19,7 @@
   'use strict';
   var MIN = 60000, E = window.Engine;
   var WALK = 1000,                        // no walk longer than this
-    TUK_FAR = 25000,                      // no tuk longer than this
+    TUK_FAR = 7500,                       // no tuk longer than about 10 km by road (as the crow flies): beyond that it's no way to catch a bus
     STROLL = 2500,                        // walking the whole way is mentioned up to this far, when it's quicker
     DAY = 330,                            // minutes ahead searched; to the end of service when that's near
     KNOWN = 10 * MIN;                     // how long a bus out of sight is still counted on (feed.js)
@@ -150,7 +150,7 @@
     // Every trip there is, without a tuk (R) and with one (T). Nothing in those hours: looks at the whole day before saying so.
     function find(from, to, w, kind, when) {
       var tuk = kind === 'tuk', a = ends(from, false, tuk), b = ends(to, true, tuk), s = span(w, when);
-      var plan = when && when.by == null ? PLANNED : null, R = E.search(net, w, ask(to, w, a, b, s), plan);
+      var plan = when && !when.by ? PLANNED : null, R = E.search(net, w, ask(to, w, a, b, s), plan);
       if ((!s.full || (s.by != null && s.now > w.now)) && !R.trips.length && a.length && b.length) R = E.search(net, w, ask(to, w, a, b, upTo(w, s.by != null ? w.now : s.now, s.by, Infinity)), plan);
       // The day's first buses: counted from just before the first one, not from the middle of the night.
       if (when && when.first && R.trips.length && s.now === w.now) {
@@ -249,7 +249,9 @@
       // Which changes could be missed, and what that would mean.
       t.risks.forEach(function (k) {
         var leg = legs[k.leg], b = buses.indexOf(leg), before = sameBuses(b) && old[b].risk;
-        leg.risk = { p: k.p, tight: tight(k, t, before && before.tight), unseen: unseen(k, t, before && before.unseen), why: k.why, stuck: k.stuck, last: k.last && R.q.full, arrive: k.arrive != null ? Math.round(k.arrive) : null, next: k.next ? { route: k.next.route, dep: Math.floor(k.next.t) } : null };
+        // Short of time, and nobody has seen the bus either: what's said is the likelier trouble of the two.
+        var un = unseen(k, t, before && before.unseen), short = tight(k, t, before && before.tight) && !(un && k.ghost > missing(k));
+        leg.risk = { p: k.p, tight: short, unseen: un, why: k.why, stuck: k.stuck, last: k.last && R.q.full, arrive: k.arrive != null ? Math.round(k.arrive) : null, next: k.next ? { route: k.next.route, dep: Math.floor(k.next.t) } : null };
       });
       var st = t.start, doubt = null, held = was && was.doubt && sameBuses(0);
       // On your way or at the stop, one warning still counts: its time has come and nobody has seen it.
@@ -280,8 +282,10 @@
       if (!y || end(y) > end(x) - 5) return null;
       var a = busLegs(E.write(R, x).legs), b = busLegs(E.write(R, y).legs), n = 0;
       while (n < b.length && a[n] && a[n].bus === b[n].bus) n++;
-      return n && b[n] ? { n: n, route: b[n].route, stop: b[n].board, dep: Math.floor(b[n].dep), arrive: Math.round(end(y)) } : null;
+      return n && b[n] ? { n: n, route: b[n].route, stop: b[n].board, dep: Math.floor(b[n].dep), arrive: Math.round(end(y)), p: E.caught(E.write(R, y)) } : null;
     }
+    // was: as last shown, so that it doesn't come and go.
+    function likely(b, o, was) { if (b) b.likely = o.arrive - b.arrive >= 8 && b.p >= (was && was.bonus && was.bonus.likely ? 0.42 : 0.5); return b; }
     function ahead_(b, n) { return b ? Object.assign(b, { n: b.n + n }) : null; }          // counted from the first bus of the whole trip
     // The trip with its other departures: later ones worth waiting for (nothing leaving later gets there as soon), a safer one
     // before it if this one has a change you could miss, and whether anything later gets you there today at all.
@@ -311,7 +315,9 @@
         if (calm.length) o.safer = brief(calm[calm.length - 1]);
       }
       o.hurry = hurry ? Object.assign(brief(hurry), { rush: !!hurry.rush }) : null;
-      o.bonus = o.transfers ? bonusOf(R, o.shape, x) : null;
+      // Likelier than not, both times are said (3:32 to 4:04); else the earlier one is only a maybe. To be there by a set time, being early is no use.
+      o.bonus = o.transfers && R.q.by == null ? likely(bonusOf(R, o.shape, x), o, was) : null;
+      o.trip.likely = o.bonus && o.bonus.likely ? o.bonus.arrive : null;
       // There by the time you gave, but not by much: a bus running late, as they do now and then, would make you late too.
       var z = x.way, left = R.q.by != null ? R.q.by - o.arrive : 99;
       while (z.off.way) z = z.off.way;
@@ -661,7 +667,7 @@
       if (!x) return;
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(busLegs(o.legs)[at.leg])) }), v = r.v;
       v.legs[0] = Object.assign({}, o.legs[r.at], { arr: v.legs[0].arr, dep: Math.min(o.legs[r.at].dep, Math.floor(w.now)), on: true, source: b.source, bus: v.legs[0].bus });
-      Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, done: false, gone: false, going: false, moved: null, last: false, later: [], safer: null, hurry: null, doubt: null, offer: null, bonus: ahead_(bonusOf(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, x, b.id), at.leg) });
+      Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, done: false, gone: false, going: false, moved: null, last: false, later: [], safer: null, hurry: null, doubt: null, offer: null, bonus: ahead_(likely(bonusOf(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, x, b.id), v, o), at.leg) });
       // A clearly better way on from this bus, if there is one now, and no more of a gamble. Offered, never imposed.
       if (best && best.sig !== x.sig && x.cost - best.cost >= 5 && end(x) - end(best) >= 5 && worst(E.write(R, best)) <= Math.max(CALM, worst(E.write(R, x)))) o.offer = view(R, best, o.from, o.to, o.kind);
     }
@@ -692,7 +698,7 @@
       x = x || list[0];
       if (!x) { if (!o.gone) o.moved = moved; o.gone = true; o.doubt = null; return; }
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(next)) });
-      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: r.v.doubt && (here.min || r.v.doubt.unseen) ? r.v.doubt : null, bonus: ahead_(bonusOf(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, x), at.leg) });
+      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: r.v.doubt && (here.min || r.v.doubt.unseen) ? r.v.doubt : null, bonus: ahead_(likely(bonusOf(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, x), r.v, o), at.leg) });
     }
 
     // Take the better way on: the trip becomes that one from this bus.

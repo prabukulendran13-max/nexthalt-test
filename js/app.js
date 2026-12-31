@@ -1765,14 +1765,16 @@
     if (o.hurry && !S.result.when) text += '. ' + t(o.hurry.rush ? 'opt.hurry' : 'opt.sooner', { time: clock(o.hurry.dep) });
     return { source: o.source, text: text };
   }
+  // With an earlier bus at a change that you'll more likely catch than not, both times are said: neither alone is the truth.
+  function twoTimes(o) { return !!(o.bonus && o.bonus.likely && !o.gone && !o.done); }
   // One that can't be drawn is left out; the others still show.
   function cardSafe(o) { try { return card(o); } catch (e) { console.error(e); track('card-error', { what: String(e && e.message).slice(0, 80) }); return null; } }
   function card(o) {
     var note = smallPrint(o), why = whyText(o), split = o.tukFare ? t('opt.split', { bus: fmtFare(o.fare), tuk: fmtFare(o.tukFare) }) : '';
-    var times = clock(o.leave) + ' → ' + clock(o.arrive);
+    var two = twoTimes(o), there = two ? clock(o.bonus.arrive) + '–' + clock(o.arrive) : clock(o.arrive), times = clock(o.leave) + ' → ' + there;
     return h('button', {
       class: 'opt' + (o.gone ? ' gone' : ''), type: 'button', 'aria-current': String(o.id === S.sel),
-      'aria-label': [why, t('opt.aria', { leave: clock(o.leave), arrive: clock(o.arrive), time: mins(o.mins) }), o.routes.length ? t('opt.buses', { n: o.routes.length }) + ': ' + o.routes.join(', ') : t('opt.walk'),
+      'aria-label': [why, t('opt.aria', { leave: clock(o.leave), arrive: there, time: mins(o.mins) }), o.routes.length ? t('opt.buses', { n: o.routes.length }) + ': ' + o.routes.join(', ') : t('opt.walk'),
         o.direct ? '' : price(o), note ? note.text : ''].filter(Boolean).join('. '),
       onClick: function () { openTrip(o.id); },
       onMouseenter: function () { if (!mobileMQ.matches && G.ok) refreshMap({ preview: o.id, keepView: true }); },
@@ -1780,11 +1782,11 @@
     },
       h('span', { class: 'opt-main' },
         why ? h('span', { class: 'opt-why', text: why }) : null,
-        h('span', { class: 'opt-r1' }, h('b', { text: times }), h('span', { text: mins(o.mins) })),
+        h('span', { class: 'opt-r1' }, h('b', { text: times }), two ? null : h('span', { text: mins(o.mins) })),
         h('span', { class: 'opt-r2' }, plates(o), o.direct ? null : h('span', { class: 'opt-fare', text: price(o) })),
         split ? h('span', { class: 'opt-r3', text: split }) : null,
         note ? h('span', { class: 'opt-r3' + (note.warn ? ' warn' : '') }, note.warn ? icon('warning') : source(note.source), h('span', { text: note.text })) : null,
-        o.bonus && !o.gone && o.arrive - o.bonus.arrive >= 8 ? h('span', { class: 'opt-r3', text: t('bonus.card', { arrive: clock(o.bonus.arrive), route: o.bonus.route }) }) : null),
+        o.bonus && !o.gone && o.arrive - o.bonus.arrive >= 8 ? h('span', { class: 'opt-r3', text: t(two ? 'bonus.cardLikely' : 'bonus.card', { arrive: clock(o.bonus.arrive), route: o.bonus.route, late: clock(o.arrive) }) }) : null),
       icon('chevron_right', 'go'));
   }
 
@@ -1884,12 +1886,13 @@
       main = o.gone ? t('warn.over') : wait < 1 ? t(stop ? 'go.nowStop' : 'go.now') : t(stop ? 'go.stop' : 'go.leave', { time: ahead ? clockNow(o.leave) : clock(o.leave) });
       side = ahead ? dayWord(ahead.day) : o.gone || wait < 1 ? '' : t('time.in', { time: whole(mins(wait)) });
     }
-    sum = o.done || o.gone || unsure ? [] : [t('go.arrive', { time: S.result.when ? clockNow(o.arrive) : clock(o.arrive) }), started ? null : mins(o.mins), o.direct ? null : price(o)].filter(Boolean);
+    var two = twoTimes(o), say = S.result.when ? clockNow : clock;
+    sum = o.done || o.gone || unsure ? [] : [t('go.arrive', { time: (two ? clock(o.bonus.arrive) + '–' : '') + say(o.arrive) }), started || two ? null : mins(o.mins), o.direct ? null : price(o)].filter(Boolean);
     var next = !started && o.later[0], sooner = o.pick && !started, gone = o.moved && o.moved.why === 'gone' && busByReg(o.moved.bus && o.moved.bus.reg);
     return h('div', { class: 'trip-head' }, back, h('div', { class: 'th-main' },
       h('div', { class: 'th-r1' }, h('h2', { text: main }), !side ? null : S.result.when && !started ? h('button', { class: 'th-in th-day', type: 'button', 'aria-haspopup': 'dialog', onClick: openWhen }, side) : h('span', { class: 'th-in', text: side })),
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
-      o.bonus && !o.gone && !o.done && sum.length ? h('div', { class: 'th-bonus', text: t('bonus.head', { arrive: clock(o.bonus.arrive), route: o.bonus.route, stop: stopName(o.bonus.stop) }) }) : null,
+      o.bonus && !o.gone && !o.done && sum.length ? h('div', { class: 'th-bonus', text: t(two ? 'bonus.headLikely' : 'bonus.head', { arrive: clock(o.bonus.arrive), route: o.bonus.route, stop: stopName(o.bonus.stop), late: clock(o.arrive) }) }) : null,
       o.doubt && !o.gone && o.riding == null && !o.done ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: o.doubt.just && o.doubt.just.x ? t('warn.now') : doubtText(o) })) : null,
       o.doubt && o.doubt.just && o.doubt.just.x && !o.gone && o.riding == null && !o.done ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { takeWay(o.doubt.just); } }, h('span', { text: ifGone(o.doubt.just) }), icon('chevron_right')) : null,
       o.last && !(o.doubt && (o.doubt.last || o.doubt.arrive != null)) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t(dayKey('warn.last'))) : null,
