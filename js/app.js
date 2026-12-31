@@ -776,6 +776,15 @@
   /* ---------- Home and Work ----------
    * Two places kept on this device, offered when a box is empty. Not set yet: the next place picked becomes it. */
   var OWN = 'nexthalt.own', naming = null;
+  // For some hours on 31 December 2026 they went under another name by mistake: those are taken over.
+  (function () {
+    try {
+      Object.keys(localStorage).filter(function (k) { return k.indexOf('kind,sig,') === 0; }).forEach(function (k) {
+        localStorage.setItem(OWN, JSON.stringify(Object.assign(JSON.parse(localStorage.getItem(OWN)) || {}, JSON.parse(localStorage.getItem(k)))));
+        localStorage.removeItem(k);
+      });
+    } catch (e) {}
+  })();
   function own() { try { return JSON.parse(localStorage.getItem(OWN)) || {}; } catch (e) { return {}; } }
   function setOwn(k, p) {
     var o = own();
@@ -1110,12 +1119,12 @@
   /* ---------- when: now, leaving at a time, or to be there by one ----------
    * S.when is what you asked for: null for now, else { day (that day's midnight in Colombo, ms), min, by }. S.result.when is the
    * moment the trips on the screen are for: not always the same, as when today's buses are over. */
-  var DAY_MS = 24 * 60 * 60 * 1000, COLOMBO = 330 * 60 * 1000;
-  function midnight() { return Math.floor((Date.now() + COLOMBO) / DAY_MS) * DAY_MS - COLOMBO; }
+  var DAY_MS = 24 * 60 * 60 * 1000, CLOCK_MS = 330 * 60 * 1000;                // Colombo's clock is five and a half hours ahead
+  function midnight() { return Math.floor((Date.now() + CLOCK_MS) / DAY_MS) * DAY_MS - CLOCK_MS; }
   function minuteNow() { return Math.floor((Date.now() - midnight()) / 60000); }
   // "Fri 1 Jan", in the chosen language.
   function dateWord(day) {
-    var d = new Date(day + COLOMBO), w = DATES[I.lang] || DATES.en;
+    var d = new Date(day + CLOCK_MS), w = DATES[I.lang] || DATES.en;
     return w.days[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + w.months[d.getUTCMonth()];
   }
   function dayWord(day, inside) { var n = Math.round((day - midnight()) / DAY_MS); return n === 0 ? t(inside ? 'day.todayIn' : 'day.today') : n === 1 ? t(inside ? 'day.tomorrowIn' : 'day.tomorrow') : dateWord(day); }
@@ -1318,7 +1327,7 @@
     } catch (e) {}
   }
   // Kept whole once it was time to leave: planned again from the start it could be gone, as its bus can't be reached from there any more.
-  var OWN = ['kind', 'sig', 'shape', 'whole', 'from', 'to', 'legs', 'direct', 'transfers', 'routes', 'leave', 'leaveAt', 'arrive', 'mins', 'dep', 'first', 'source', 'fare', 'tukFare', 'tukM', 'walkM'];
+  var KEPT = ['kind', 'sig', 'shape', 'whole', 'from', 'to', 'legs', 'direct', 'transfers', 'routes', 'leave', 'leaveAt', 'arrive', 'mins', 'dep', 'first', 'source', 'fare', 'tukFare', 'tukM', 'walkM'];
   function keepTrip(from, to, when) {
       var o = S.result.all[S.sel], pre = S.sel + ':';
       var mine = function (x) {
@@ -1328,7 +1337,7 @@
       };
       sessionStorage.setItem(TRIP_KEY, JSON.stringify({
         t: Date.now(), from: from, to: to, when: when, day: S.result.when ? S.result.when.day : null, view: S.view, sig: o ? o.kind + ' ' + o.sig : null, pick: o ? o.pick || null : null, bus: o && o.first && !o.gone ? { first: o.first, dep: o.dep, leave: o.leave, leaveAt: o.leaveAt, source: o.source, told: o.told, there: o.there } : null, shape: o ? o.whole || o.shape : null,
-        own: o && (underWay() || (S.view === 'detail' && !o.direct && !o.gone)) ? OWN.reduce(function (z, k) { z[k] = o[k]; return z; }, {}) : null, ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
+        own: o && (underWay() || (S.view === 'detail' && !o.direct && !o.gone)) ? KEPT.reduce(function (z, k) { z[k] = o[k]; return z; }, {}) : null, ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
       }));
   }
   function restoreTrip() {
