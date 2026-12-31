@@ -14,6 +14,8 @@
   var D = {};
 
   D.en = {
+    "sug.line": "Stops and times of this bus",
+    "stop.over": "No more buses today. These are tomorrow's times.",
     "opt.sooner": "One at {time} too",
     "go.sooner": "Sooner: {time} → {arrive}",
     "warn.first": "Be quick: it's due to leave at {time}, and often goes a minute or two later.",
@@ -148,8 +150,8 @@
     "toast.planFailed": "That search failed. Try again.",
     "go.check": "Check again at {time}, in case it's early.",
     "go.checkDay": "Check again before you leave.",
-    "opt.hurry": "One at {time} too, if you hurry",
-    "go.hurry": "If you hurry: {time} → {arrive}",
+    "opt.hurry": "One at {time} too, if you leave right now",
+    "go.hurry": "Leave right now for the {time} bus: arrive {arrive}",
     "why.later": "Leave {time} later",
     "when.title": "When are you going?",
     "when.now": "Leave now",
@@ -458,6 +460,8 @@
   };
 
   D.si = {
+    "sug.line": "මෙම බසයේ නැවතුම් සහ වේලාවන්",
+    "stop.over": "අද තවත් බස් නැත. මේ හෙට වේලාවන්ය.",
     "opt.sooner": "{time} ටත් එකක් ඇත",
     "go.sooner": "කලින්: {time} → {arrive}",
     "warn.first": "ඉක්මන් කරන්න: එය {time} ට පිටත් විය යුතුය, බොහෝ විට මිනිත්තුවක් දෙකක් පමා වේ.",
@@ -592,8 +596,8 @@
     "toast.planFailed": "සෙවීම අසාර්ථකයි. නැවත උත්සාහ කරන්න.",
     "go.check": "{time} ට නැවත බලන්න: බසය කලින් එන්න පුළුවන්.",
     "go.checkDay": "පිටත් වීමට පෙර නැවත බලන්න.",
-    "opt.hurry": "ඉක්මන් වුවහොත් {time} ටත් එකක් ඇත",
-    "go.hurry": "ඉක්මන් වුවහොත්: {time} → {arrive}",
+    "opt.hurry": "දැන්ම පිටත් වුවහොත් {time} ටත් එකක් ඇත",
+    "go.hurry": "{time} බසයට දැන්ම පිටත් වන්න: ළඟා වන්නේ {arrive}",
     "why.later": "{time}ක් පසුව පිටත් වන්න",
     "when.title": "ඔබ යන්නේ කවදාද?",
     "when.now": "දැන් පිටත් වන්න",
@@ -911,6 +915,8 @@
   };
 
   D.ta = {
+    "sug.line": "இந்தப் பேருந்தின் நிறுத்தங்களும் நேரங்களும்",
+    "stop.over": "இன்று இனி பேருந்துகள் இல்லை. இவை நாளைய நேரங்கள்.",
     "opt.sooner": "{time}க்கும் ஒன்று உண்டு",
     "go.sooner": "முன்னதாக: {time} → {arrive}",
     "warn.first": "விரைந்து செல்லுங்கள்: அது {time}க்குப் புறப்பட வேண்டும், பெரும்பாலும் ஓரிரு நிமிடம் தாமதமாகும்.",
@@ -1045,8 +1051,8 @@
     "toast.planFailed": "தேடல் தோல்வியடைந்தது. மீண்டும் முயலுங்கள்.",
     "go.check": "{time}க்கு மீண்டும் பாருங்கள்: பேருந்து முன்னதாக வரலாம்.",
     "go.checkDay": "புறப்படும் முன் மீண்டும் பாருங்கள்.",
-    "opt.hurry": "விரைந்தால் {time}க்கும் ஒன்று உண்டு",
-    "go.hurry": "விரைந்தால்: {time} → {arrive}",
+    "opt.hurry": "இப்போதே புறப்பட்டால் {time}க்கும் ஒன்று உண்டு",
+    "go.hurry": "{time} பேருந்துக்கு இப்போதே புறப்படுங்கள்: {arrive}க்குச் சேர்வீர்கள்",
     "why.later": "{time} தாமதமாகப் புறப்படலாம்",
     "when.title": "எப்போது செல்கிறீர்கள்?",
     "when.now": "இப்போது புறப்படு",

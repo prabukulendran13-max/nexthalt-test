@@ -248,7 +248,7 @@
       var first = buses[0].i === 0 && buses[0].due != null && buses[0].source !== 'live' && !here ? buses[0].how === 'waiting' && buses[0].due < now ? 'any' : x.early < 1 ? 'due' : null : null;
       if (st && (setOff == null || due || just || first === 'any') && (just || first === 'any' || unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
         // What to take then: the best way from here without this bus, from this stop or another.
-        var alt = just ? R.trips.filter(function (y) { return y.call.b !== x.call.b && !y.rush; })[0] : null;
+        var can = just ? R.trips.filter(function (y) { return y.call.b !== x.call.b && !y.rush; }) : [], alt = can.filter(function (y) { return y.cost <= can[0].cost + 25; }).sort(function (a, b) { return end(a) - end(b) || a.cost - b.cost; })[0] || null;
         doubt = { just: just ? { route: alt ? net.lines[alt.call.b.key].route : null, dep: alt ? Math.floor(alt.call.t) : null, stop: alt && alt.access && alt.access.id !== x.access.id ? alt.access.id : null, arrive: alt ? Math.round(end(alt)) : null, x: alt, R: R, kind: kind } : null, unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null, first: first };
       }
       return { kind: kind, sig: t.sig, trip: t, shape: t.shape, from: from, to: to, legs: legs, direct: false, transfers: buses.length - 1, routes: buses.map(function (l) { return l.routeId; }),
@@ -282,8 +282,10 @@
       o.next = more.filter(function (a) { return a.t > x.call.t + 1; }).sort(function (a, b) { return a.t - b.t; })
         .filter(function (a, i, l) { return !i || Math.floor(a.t) !== Math.floor(l[i - 1].t) || a.route !== l[i - 1].route; }).slice(0, 2).map(function (a) { return { dep: Math.floor(a.t), route: a.route }; });
       o.later = good.filter(function (a) { return a.call.t > x.call.t + 0.5; }).slice(0, 3).map(brief);
-      if (o.legs.some(function (l) { return l.risk && l.risk.tight; })) {
-        var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return !t.risks.some(function (r) { return tight(r, t, true); }); });
+      // To be there by a time, a missed change doesn't matter as long as the next bus still makes it.
+      var fine = function (t) { return R.q.by != null && t.risks.every(function (r) { return !r.last && r.arrive != null && r.arrive <= R.q.by; }); };
+      if (o.legs.some(function (l) { return l.risk && l.risk.tight; }) && !fine(E.write(R, x))) {
+        var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return fine(t) || !t.risks.some(function (r) { return tight(r, t, true); }); });
         if (calm.length) o.safer = brief(calm[calm.length - 1]);
       }
       o.hurry = hurry ? Object.assign(brief(hurry), { rush: !!hurry.rush }) : null;
@@ -374,7 +376,7 @@
       function add(R, trips, kind, extra) {
         trips.forEach(function (t) {
           var list = E.again(R, t.shape), x = list.filter(function (a) { return a.call.b === t.first; })[0] || list[0];
-          if (x) res.all.push(Object.assign(dress(R, x, list, from, to, kind), { extra: !!extra, kinds: kind === 'tuk' ? [R.q.by != null ? 'later' : 'sooner'] : (t.why || []).map(function (y) { return y.what; }) }));
+          if (x) res.all.push(Object.assign(dress(R, x, list, from, to, kind), { extra: !!extra, clear: !!t.clear, kinds: kind === 'tuk' ? [R.q.by != null ? 'later' : 'sooner'] : (t.why || []).map(function (y) { return y.what; }) }));
         });
       }
       add(s.R, s.bus, 'bus');
@@ -482,7 +484,7 @@
       if (!o) {
         var low = Math.min.apply(null, shown.map(function (y) { return y.trip.cost; }));
         // Its first way missed: other ways, or a tuk, may be worth showing now that weren't before.
-        res.stale = beats(shown[0]) || shown[0].trip.cost - low >= 5 || !!(shown[0].moved && res.now - shown[0].moved.at < 1);
+        res.stale = beats(shown[0]) || (!shown[0].clear && shown[0].trip.cost - low >= 5) || !!(shown[0].moved && res.now - shown[0].moved.at < 1);
       } else if (beats(o)) o.offer = Object.assign(view(R, best, from || res.from, res.to, 'bus'), { x: best, R: R });
       // No bus does better, but one with a tuk for part of the way gets you there a quarter of an hour sooner.
       else {

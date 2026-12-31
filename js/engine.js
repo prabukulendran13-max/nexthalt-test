@@ -475,6 +475,20 @@
       }
       t.why.push({ what: k.what, by: k.of(top) - k.of(t) });
     });
+    // One of them may be plainly better than the first after all: it leaves no earlier, gets you there 10 minutes sooner or more, and even after a missed
+    // change no later than the first, for about what that time is worth. Then it is the first.
+    var win = by ? null : out.slice(1).filter(function (t) {
+      var worst = t.risks.reduce(function (m, r) { return r.last || r.arrive == null ? Infinity : Math.max(m, r.arrive); }, t.arrive);
+      return t.leave >= top.leave - 1 && t.arrive <= top.arrive - 10 && worst <= top.arrive + 1 && money(t) - money(top) <= (top.arrive - t.arrive) * R.w.rupees && t.walkM <= top.walkM + 300;
+    }).sort(function (a, b) { return a.arrive - b.arrive; })[0];
+    if (win) {
+      var was = top;
+      out.splice(out.indexOf(win), 1); out[0] = win;
+      win.why = []; win.clear = true; top = win;
+      was.why = TASTES.map(function (k) { return { what: k.what, by: k.when(win, R.q) ? gain(k.what, was, win) : 0 }; });
+      out.splice(1, 0, was);
+      out.slice(1).forEach(function (o) { o.why = o.why.filter(function (y) { return y.by > 0 && gain(y.what, o, win) > 0; }); if (!o.why.length) out.splice(out.indexOf(o), 1); });
+    }
     // One that another line beats at everything goes, and leaves its reason to the better one.
     out.slice(1).forEach(function (o) {
       var by = out.slice(1).filter(function (p) {
