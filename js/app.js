@@ -1050,7 +1050,8 @@
     if (S.when && whenPast(S.when)) { S.when = null; syncWhen(); }
     if (!S.result || !TR || (S.view !== 'results' && S.view !== 'detail') || renew()) return;
     // Just pulled away from the stop, a reading short of being sure you're on the bus: not the moment to say you've missed it.
-    if (S.view === 'detail' && Object.keys(S.me).some(function (k) { var s = S.me[k]; return !s.on && !s.done && (s.hits === 1 || (s.with && Date.now() - s.with.t < 5 * 60 * 1000)); })) return;
+    if (S.view === 'detail' && Object.keys(S.me).some(function (k) { var s = S.me[k]; return k.indexOf(S.sel + ':') === 0 && !s.on && !s.done && ((s.since && Date.now() - s.since < 100000) || (s.with && Date.now() - s.with.t < 5 * 60 * 1000)); })) return;
+    if (S.view === 'detail' && withOwnBus()) return;
     try { TR.retime(S.result, S.view === 'detail' ? progress() : S.trip && S.trip.result === S.result ? onTrip(progress) : null, undefined, S.view === 'detail' ? S.sel : null); } catch (e) {
       // Times that can't be brought up to date mustn't stand there as if they were: a fresh answer instead.
       console.error(e);
@@ -1828,6 +1829,7 @@
 
   // When to go, when you'd arrive, what it costs, and one later (or sooner) choice.
   function headOf(o) {
+    if (o.wrong) return h('div', { class: 'trip-head' }, backBtn(t('detail.back'), goBack), h('div', { class: 'th-main' }, h('div', { class: 'th-r1' }, h('h2', { text: t('ride.offNext') }))));
     var back = backBtn(t('detail.back'), goBack), sum, main, side = '', started = o.riding != null || o.waiting != null || o.done;
     var home = o.legs[o.legs.length - 1];
     if (o.done && strayed(o)) main = t('go.strayed');
@@ -2878,19 +2880,25 @@
   function company() {
     var now = Date.now();
     (live.buses || []).forEach(function (b) {
-      var c = beside[b.bus_id], p = c && c.t === b.heard ? null : placeAt(b.heard);
+      var c = beside[b.bus_id], p = c && c.id === b.timestamp ? null : placeAt(b.heard);
       if (!p) return;                                                  // nothing new from it, or your own place then isn't known
       var d = MP.haversine(p, b);
       if (d > 100) delete beside[b.bus_id];
-      else beside[b.bus_id] = c ? { n: c.n + 1, t: b.heard, t0: c.t0, from: c.from, at: p, far: c.far + d } : { n: 1, t: b.heard, t0: b.heard, from: p, at: p, far: d };
+      else beside[b.bus_id] = c ? { id: b.timestamp, n: c.n + 1, t: b.heard, t0: c.t0, from: c.from, at: p, far: c.far + d } : { id: b.timestamp, n: 1, t: b.heard, t0: b.heard, from: p, at: p, far: d };
     });
-    Object.keys(beside).forEach(function (id) { if (now - beside[id].t > 90000) delete beside[id]; });
+    Object.keys(beside).forEach(function (id) { if (now - beside[id].t > 180000) delete beside[id]; });
   }
   function ridingWith() {
     var ids = Object.keys(beside).filter(function (id) { var c = beside[id], m = MP.haversine(c.from, c.at); return !notBus[id] && m >= 300 && (c.n >= 3 && m / ((c.t - c.t0) / 1000) >= 2.5 || c.n >= 8 && c.far / c.n <= 40); });
     ids.sort(function (x, y) { return beside[x].far / beside[x].n - beside[y].far / beside[y].n; });
     var b = ids.length ? busById(ids[0]) : null;
     return b && b.dir && b.place && !b.wrongWay ? b : null;
+  }
+  // The open trip's own bus was right beside you at its last report, and you're past the stop together: a moment more and it's certain you're on it.
+  function withOwnBus() {
+    var o = S.result && S.result.all[S.sel], leg = o && !o.direct && !o.gone && o.riding == null && o.waiting == null && !S.result.when ? firstBus(o) : null, b = leg && o.first && busByReg(o.first.reg), c = b && beside[b.bus_id];
+    var a = c && Date.now() - c.t < 75000 && !notBus[b.bus_id] && !S.notOn[S.sel + ':0'] ? meAlong(leg) : null;
+    return a != null && a > legRange(leg).boardAt + 20;
   }
   function lineOf(b) { return b.dir ? b.dir.route.id + ':' + b.dir.key : ''; }
   // A bus of another line has been right beside you, and none of this one: then it's too soon to say you're on this one.
@@ -2903,19 +2911,23 @@
     });
     return other != null && (mine == null || other < mine * 0.6);
   }
-  // You've taken another bus than the trip's. The trip goes on from that one; if it doesn't get you there, that's said.
+  // You've taken another bus than the trip's. The trip goes on from that one; if you'd be there sooner by getting off at its next stop, as on the right line
+  // the wrong way, or it doesn't get you there at all, that's said.
   function otherBus(b) {
-    var o = S.result.all[S.sel], v = TR.aboard(S.result, lineOf(b), b.registration_number);
-    track('other-bus', { route: b.dir.route.id, found: !!v });
-    if (!v) {
-      if (!o.wrong || o.wrong.id !== b.bus_id) { ping(); toast(t('ride.wrongBus', { route: b.dir.route.id, to: dirTo(b.dir.route.id, b.dir.key), place: pointName(S.result.to) }), 9000); }
-      o.wrong = { id: b.bus_id, route: b.dir.route.id, to: dirTo(b.dir.route.id, b.dir.key), t: Date.now() };
+    var o = S.result.all[S.sel], r = TR.aboard(S.result, lineOf(b), b.registration_number) || {}, v = r.on, route = b.dir.route.id, to = dirTo(route, b.dir.key), place = pointName(S.result.to);
+    var same = o.legs.some(function (l) { return l.type === 'bus' && l.routeId === route; }), off = r.back && (!v || r.back.arrive + 5 <= v.arrive || (same && r.back.arrive <= v.arrive + 5));
+    if (off || !v) {
+      var text = off ? t('ride.wrongWay', { route: route, to: to, place: place, stop: stopName(r.back.stop) }) : t('ride.wrongBus', { route: route, to: to, place: place });
+      if (!o.wrong || o.wrong.id !== b.bus_id) { track('other-bus', { route: route, found: false }); ping(); toast(text, 9000); }
+      o.wrong = { id: b.bus_id, text: text };
       return;
     }
+    track('other-bus', { route: route, found: true });
+    v.id = S.result.all.length; S.result.all.push(v);
     v.before = S.sel; S.sel = v.id; o.wrong = null;
     if (S.trip && S.trip.result === S.result) S.trip.sel = v.id;
     S.me[legKey(0)] = { on: true, along: b.place.along, t: Date.now() }; S.ride[legKey(0)] = b.bus_id;
-    ping(); toast(t('ride.other', { route: b.dir.route.id, stop: stopName(v.legs[0].alight) }), 9000);
+    ping(); toast(t('ride.other', { route: route, to: to, stop: stopName(v.legs[0].alight) }), 9000);
   }
 
   // The tracked bus of a leg's line that you could be on: where you are, or as far behind you as it can have driven since it last said where it was.
@@ -2924,19 +2936,24 @@
     return (live.buses || []).filter(function (x) { return x.dir && x.dir.route.id === R.route && x.dir.key === R.dir && lead(x) > -80 && lead(x) < 80 + 12 * Math.min(60, (Date.now() - x.heard) / 1000); })
       .sort(function (x, y) { return Math.abs(lead(x)) - Math.abs(lead(y)); })[0] || null;
   }
-  // On it: past the stop where you get on, on its road, at bus speed, twice running. Or, in a jam, moving along together with one of its buses.
+  // On it: past the stop where you get on, on its road, at bus speed, twice running, and one of its buses was right beside you at its last report. Buses
+  // report every half a minute or minute: if none of this line has after 100 seconds, nor another line's, it's taken to be one without a tracker.
+  // Or, in a jam, moving along together with one of its buses.
   function gotOn(x) {
     var s = x.s, R = x.R, a = meAlong(x.leg), past = a != null && a > R.boardAt + 50 && a < R.alightAt - 30, b = past && busAround(R, a);
     // "Not on this bus?" was about that bus: another one, or five minutes later, is a new case.
     var no = S.notOn[x.key] && (b ? b.bus_id === S.notOn[x.key] : Date.now() - s.no < 5 * 60 * 1000);
     s.hits = past && !no && me.speed >= BUS_SPEED && (s.last == null || a > s.last) ? (s.hits || 0) + 1 : 0;
     s.last = a;
-    if (otherBeside(x.leg.patternKey)) { s.hits = Math.min(s.hits, 1); s.with = null; return false; }
+    if (!past) s.since = null; else if (s.hits && !s.since) s.since = Date.now();
+    var known = !!b && !!beside[b.bus_id], waited = !live.lastGood || Date.now() - live.lastGood > 60000 || (s.since && Date.now() - s.since > 100000);
+    if (otherBeside(x.leg.patternKey)) { s.hits = 0; s.with = null; return false; }
     if (!b || no) s.with = null;
     else if (!s.with || s.with.id !== b.bus_id) s.with = { id: b.bus_id, a: a, b: b.along, t: Date.now() };
+    if (!known && !waited) return false;
     if (s.hits < 2 && !(s.with && a - s.with.a >= 80 && b.along - s.with.b >= 80)) return false;
     x.s = S.me[x.key] = { on: true, along: a, t: Date.now() };
-    if (b && !no) S.ride[x.key] = b.bus_id;
+    if (known && !no) S.ride[x.key] = b.bus_id;
     track('riding-detected', { route: R.route, tracked: !!S.ride[x.key] });
     return true;
   }
@@ -3152,7 +3169,7 @@
     // Location lost on the way: the last one known is somewhere behind you.
     var lost = Object.keys(S.me).some(function (k) { return S.me[k].done && me.heard < S.me[k].done - 30000; });
     if (!me.fix || lost) return h('div', { class: 'me-card' }, icon('my_location'), h('span', { text: t('me.finding') }));
-    if (j.wrong) return h('div', { class: 'me-card' }, icon('warning'), h('span', { text: t('ride.wrongBus', { route: j.wrong.route, to: j.wrong.to, place: pointName(S.result.to) }) }), fromHere());
+    if (j.wrong) return h('div', { class: 'me-card' }, icon('warning'), h('span', { text: j.wrong.text }), fromHere());
     var past = pastCard(j), next = at ? at.next : started ? null : firstBus(j), text;
     if (past) return past;
     if (j.done && arrived(j)) return null;                           // the heading says it

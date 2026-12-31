@@ -14,8 +14,9 @@
   var D = {};
 
   D.en = {
+    "ride.wrongWay": "You're on the {route} towards {to}, the wrong way for {place}. Get off at the next stop, {stop}.",
     "ride.wrongBus": "You're on the {route} towards {to}. It doesn't get you to {place}.",
-    "ride.other": "You're on the {route}, so this now goes by it. Get off at {stop}.",
+    "ride.other": "You're on the {route} towards {to}. New plan: get off at {stop}.",
     "live.due": "Live: due now",
     "go.quickerTuk": "Quicker with a tuk for part of the way: arrive {time}, {fare}",
     "warn.nowOther": "If it has: {route} from {stop}, arrive {arrive}.",
@@ -447,8 +448,9 @@
   };
 
   D.si = {
+    "ride.wrongWay": "ඔබ සිටින්නේ {to} දෙසට යන {route} බසයේය. එය {place} වෙත යන මග නොවේ. ඊළඟ නැවතුම වන {stop} හිදී බසින්න.",
     "ride.wrongBus": "ඔබ සිටින්නේ {to} දෙසට යන {route} බසයේය. එය ඔබව {place} වෙත ගෙන නොයයි.",
-    "ride.other": "ඔබ සිටින්නේ {route} බසයේය, එබැවින් මෙය දැන් ඒ අනුව යයි. {stop} හිදී බසින්න.",
+    "ride.other": "ඔබ සිටින්නේ {to} දෙසට යන {route} බසයේය. නව සැලැස්ම: {stop} හිදී බසින්න.",
     "live.due": "සජීවී: දැන් පැමිණිය යුතුයි",
     "go.quickerTuk": "කොටසක් ටුක් රථයෙන් ගියොත් ඉක්මන්: ළඟා වන්නේ {time} ට, {fare}",
     "warn.nowOther": "එසේ නම්: {stop} සිට {route}, ළඟා වන්නේ {arrive} ට.",
@@ -889,8 +891,9 @@
   };
 
   D.ta = {
+    "ride.wrongWay": "நீங்கள் {to} நோக்கிச் செல்லும் {route} பேருந்தில் இருக்கிறீர்கள். அது {place}க்கான வழி அல்ல. அடுத்த நிறுத்தமான {stop} இல் இறங்குங்கள்.",
     "ride.wrongBus": "நீங்கள் {to} நோக்கிச் செல்லும் {route} பேருந்தில் இருக்கிறீர்கள். அது உங்களை {place}க்குக் கொண்டு செல்லாது.",
-    "ride.other": "நீங்கள் {route} பேருந்தில் இருக்கிறீர்கள், எனவே இது இப்போது அதன்படி செல்கிறது. {stop} இல் இறங்குங்கள்.",
+    "ride.other": "நீங்கள் {to} நோக்கிச் செல்லும் {route} பேருந்தில் இருக்கிறீர்கள். புதிய திட்டம்: {stop} இல் இறங்குங்கள்.",
     "live.due": "நேரலை: இப்போது வர வேண்டும்",
     "go.quickerTuk": "சிறிது தூரம் ஆட்டோவில் சென்றால் விரைவானது: {time}க்குச் சேரும், {fare}",
     "warn.nowOther": "அப்படியானால்: {stop} இலிருந்து {route}, {arrive}க்குச் சேரும்.",

@@ -478,16 +478,23 @@
         }
       }
     }
-    // You're on another bus than the trip's: the best way on from it, as a trip of its own. null: it doesn't get you there today.
+    // You're on another bus than the trip's. on: the best way on from it, as a trip of its own; back: getting off at its next stop instead, { stop, arrive }.
     function aboard(res, key, reg) {
-      var w = world(null, res.roads, null), b = w.filter(function (x) { return x.live && x.reg === reg && x.key === key; })[0];
+      var w = world(null, res.roads, null), b = w.filter(function (x) { return x.live && x.reg === reg && x.key === key; })[0], line = net.lines[key];
       if (!b) return null;
-      var R = E.search(net, w, ask(res.to, w, [], ends(res.to, true, false), { aboard: { bus: b.id, i: b.from } })), x = R.trips[0];
-      if (!x) return null;
-      var v = view(R, x, res.from, res.to, 'bus'), now = Math.floor(w.now);
-      v.legs[0] = Object.assign({}, v.legs[0], { on: true, dep: now, bus: { id: b.id, reg: reg } });
-      res.all.push(Object.assign(v, { id: res.all.length, whole: v.shape, riding: 0, waiting: null, done: false, leave: now, mins: v.arrive - now, later: [], next: [], why: [], kinds: [], opened: true, known: true, doubt: null, moved: null }));
-      return v;
+      var home = ends(res.to, true, false), now = Math.floor(w.now), out = { on: null, back: null };
+      var R = E.search(net, w, ask(res.to, w, [], home, { aboard: { bus: b.id, i: b.from } })), x = R.trips[0];
+      if (x) {
+        var v = view(R, x, res.from, res.to, 'bus'), leg = v.legs[0], fare = line.price[leg.i][leg.j] || 0;
+        v.legs[0] = Object.assign({}, leg, { on: true, dep: now, bus: { id: b.id, reg: reg }, fare: fare });
+        out.on = Object.assign(v, { whole: v.shape, riding: 0, waiting: null, done: false, leave: now, mins: v.arrive - now, fare: v.fare - (leg.fare || 0) + fare, later: [], next: [], why: [], kinds: [], opened: true, known: true, doubt: null, moved: null });
+      }
+      var stop = line.stops[b.from], till = Math.max(0, (b.t[b.from] || w.now) - w.now);
+      if (b.from < line.stops.length - 1) {
+        var B = E.search(net, w, ask(res.to, w, [{ id: stop, m: 0, min: till }].concat(net.near[stop].map(function (n) { return { id: n.id, m: n.m, min: till + n.m / E.W.speed }; })), home)), y = B.trips[0];
+        if (y) out.back = { stop: stop, arrive: Math.round(end(y)) };
+      }
+      return out;
     }
     // Take a way that was offered ({ x, R, kind }): it joins the list as a trip of its own, or is the one that's there already. What you had stays.
     function join(res, f) {
