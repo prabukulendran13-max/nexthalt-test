@@ -1203,7 +1203,7 @@
     else if (S.view === 'saved') renderSaved();
     else renderHome();
   }
-  var drawn = '';
+  var drawn = '', drawnView = '';
   // The screen for where you are. Should one trip ever fail to show, you get the list back with a word about it, never an empty page.
   function drawSafe() {
     try { draw(); } catch (e) {
@@ -1220,7 +1220,7 @@
     syncWhen();
     drawSafe();
     stayAwake();
-    document.documentElement.setAttribute('data-view', S.view);
+    document.documentElement.setAttribute('data-view', S.view); drawnView = S.view;
     // On a new screen a screen reader starts at its heading, not on nothing.
     var page = S.view + (S.view === 'detail' && S.depLeg != null ? ' others' : '');
     if (page !== drawn && drawn) {
@@ -2782,11 +2782,12 @@
     PARTS.forEach(function (k) { S.trip[k] = S[k]; });
   }
   function tripOpen() { return S.view === 'detail' && (!S.trip || (S.result === S.trip.result && S.sel === S.trip.sel)); }
+  var away = false;      // the trip you're on isn't the one on the screen
   function onTrip(fn) {
     if (!S.trip || tripOpen()) return fn();
     var was = {};
-    PARTS.forEach(function (k) { was[k] = S[k]; S[k] = S.trip[k]; });
-    try { return fn(); } finally { PARTS.forEach(function (k) { S.trip[k] = S[k]; S[k] = was[k]; }); }
+    PARTS.forEach(function (k) { was[k] = S[k]; S[k] = S.trip[k]; }); away = true;
+    try { return fn(); } finally { PARTS.forEach(function (k) { S.trip[k] = S[k]; S[k] = was[k]; }); away = false; }
   }
   // Where you are in it: on a bus { leg, key, s }, between two { next: leg }, or null: before the first or after the last.
   function stage() {
@@ -2804,6 +2805,7 @@
   // Are you part-way through it, or was it asked for and is it still to come?
   function tripLive() {
     if (!S.trip) return false;
+    if (onTrip(function () { var o = S.result.all[S.sel]; return o && o.wrong; })) return true;
     var at = onTrip(stage), off = 0;
     // Waiting for the next bus: for an hour and a half after the last one, then you've gone another way.
     if (at && at.next) Object.keys(S.trip.me).forEach(function (k) { off = Math.max(off, S.trip.me[k].done || 0); });
@@ -2838,7 +2840,12 @@
     legs.forEach(function (x, n) { if (x.s.on) cur = n; if (x.s.done) done = n; });
     company();
     var with_ = own ? ridingWith() : null, own_ = cur >= 0 && S.ride[legs[cur].key];
-    if (o.wrong && (!beside[o.wrong.id] || (with_ && with_.bus_id !== o.wrong.id))) o.wrong = null;
+    if (o.wrong) {
+      var wb = busById(o.wrong.id), left_ = !beside[o.wrong.id] || (wb && own && MP.haversine(own, wb) > 300);
+      if (left_ && own && me.speed < STOP_SPEED) { if (offAgain(o)) return; o.wrong.short = t('ride.fromHere'); o.wrong.left = true; }
+      if ((with_ && with_.bus_id !== o.wrong.id) || (!beside[o.wrong.id] && me.speed >= BUS_SPEED)) o.wrong = null;
+    }
+    if (done >= 0 && cur < 0 && legs[done].s.past && own && me.speed < STOP_SPEED && MP.haversine(own, net.stops[legs[done].leg.alight]) > 250 && offAgain(o)) return;
     // (The bus you've just left standing beside you is no news; carriedOn() sees to it if you hadn't left it.)
     if (with_ && with_.bus_id !== own_ && !(own_ && beside[own_]) && !legs.some(function (x) { return x.s.done && x.s.bus === with_.bus_id; })) {
       var is = -1;
@@ -2918,8 +2925,9 @@
     var same = o.legs.some(function (l) { return l.type === 'bus' && l.routeId === route; }), off = r.back && (!v || r.back.arrive + 5 <= v.arrive || (same && r.back.arrive <= v.arrive + 5));
     if (off || !v) {
       var text = off ? t('ride.wrongWay', { route: route, to: to, place: place, stop: stopName(r.back.stop) }) : t('ride.wrongBus', { route: route, to: to, place: place });
-      if (!o.wrong || o.wrong.id !== b.bus_id) { track('other-bus', { route: route, found: false }); ping(); toast(text, 9000); }
-      o.wrong = { id: b.bus_id, text: text };
+      var short = t('toast.wrongWay', { stop: off ? stopName(r.back.stop) : t('toast.nextStop') });
+      if (!o.wrong || o.wrong.id !== b.bus_id) { track('other-bus', { route: route, found: false }); ping(); if (away) toast(short, 9000); }
+      o.wrong = { id: b.bus_id, text: text, short: short };
       return;
     }
     track('other-bus', { route: route, found: true });
@@ -2927,7 +2935,7 @@
     v.before = S.sel; S.sel = v.id; o.wrong = null;
     if (S.trip && S.trip.result === S.result) S.trip.sel = v.id;
     S.me[legKey(0)] = { on: true, along: b.place.along, t: Date.now() }; S.ride[legKey(0)] = b.bus_id;
-    ping(); toast(t('ride.other', { route: route, to: to, stop: stopName(v.legs[0].alight) }), 9000);
+    ping(); toast(t('toast.other', { route: route, stop: stopName(v.legs[0].alight) }), 9000);
   }
 
   // The tracked bus of a leg's line that you could be on: where you are, or as far behind you as it can have driven since it last said where it was.
@@ -2950,7 +2958,7 @@
     if (otherBeside(x.leg.patternKey)) { s.hits = 0; s.with = null; return false; }
     if (!b || no) s.with = null;
     else if (!s.with || s.with.id !== b.bus_id) s.with = { id: b.bus_id, a: a, b: b.along, t: Date.now() };
-    if (!known && !waited) return false;
+    if (!known && !(waited && !Object.keys(beside).length)) return false;
     if (s.hits < 2 && !(s.with && a - s.with.a >= 80 && b.along - s.with.b >= 80)) return false;
     x.s = S.me[x.key] = { on: true, along: a, t: Date.now() };
     if (known && !no) S.ride[x.key] = b.bus_id;
@@ -3051,8 +3059,8 @@
   }
   // On the other screens: the trip you're on, a tap away.
   function tripStrip() {
-    var text = !tripOpen() && tripLive() ? onTrip(function () { return rideText() || nextText(); }) : null;
-    return text ? h('div', { class: 'me-card strip' }, h('button', { class: 'strip-go', type: 'button', onClick: openTheTrip }, icon('directions_bus'), h('span', { text: text }), icon('chevron_right')),
+    var text = !tripOpen() && tripLive() ? onTrip(function () { var o = S.result.all[S.sel]; return o && o.wrong ? o.wrong.short : rideText() || nextText(); }) : null;
+    return text ? h('div', { class: 'me-card strip' }, h('button', { class: 'strip-go', type: 'button', onClick: function () { openTheTrip(); var o = S.result && S.result.all[S.sel]; if (o && o.wrong && o.wrong.left) offAgain(o); } }, icon('directions_bus'), h('span', { text: text }), icon('chevron_right')),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('trip.stop'), title: t('trip.stop'), onClick: function () {
         track('trip-stopped');
         var was = S.trip, me_ = JSON.stringify(was.me), ride = JSON.stringify(was.ride);
@@ -3099,6 +3107,26 @@
     } }, t('ride.fromHere'));
   }
   // Carried past your stop, or got off beyond it: the way from where you are now.
+  // Off the wrong bus, or off beyond your stop: the way from where you are now, opened at once. (Only on the open trip: another screen isn't taken over.)
+  function offAgain(o) {
+    if (S.view !== 'detail' || o.replanned || (S.trip && !(S.trip.result === S.result && S.trip.sel === S.sel)) || drawnView !== 'detail') return false;
+    o.replanned = true; o.wrong = null;
+    setTimeout(replanHere, 0);
+    return true;
+  }
+  async function replanHere() {
+    var r = S.result, asked = S.trip && S.trip.asked;
+    if (!r || !me.fix || S.view !== 'detail') return;
+    track('replanned');
+    S.when = null; S.from = herePoint(me.fix); S.to = r.to; fromInput.value = pointName(S.from);
+    stopTrip();
+    await runPlan();
+    var first = S.view === 'results' && S.result ? S.result.all.filter(function (y) { return !y.hidden && !y.extra && y.kind !== 'tuk'; })[0] : null;
+    if (!first) return;
+    openTrip(first.id);
+    if (asked && !first.direct) follow(true);
+    renderPanel(); toast(t('toast.newPlan'), 6000);
+  }
   function pastCard(j) {
     var s = null, leg = null, later = false;
     j.legs.forEach(function (l, idx) { var x = l.type === 'bus' && S.me[legKey(idx)]; if (x && x.past) { s = x; leg = l; later = false; } else if (x && x.on) later = true; });

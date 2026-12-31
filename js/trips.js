@@ -529,15 +529,18 @@
       if (o.moved && (w.now - o.moved.at > 10 || (o.moved.why === 'past' && !w.blind))) keep.moved = null;    // old news; or "it may have come", and now it can be seen
       var mine = o.gone ? null : its(list), walk = whole.access.min != null ? whole.access.min : whole.access.m / E.W.speed;
       var bus = w.filter(function (b) { return b.key === first.key && same(b, want); })[0], coming = bus && bus.from <= first.i && bus.t[first.i] != null;
-      // The time to leave has come and the trip is open: you're taken to be on your way, and the bus stays until it has passed the stop.
-      if (!mine && !o.gone && coming && (o.opened || o.going) && !res.when && s.access.mode !== 'tuk') {
-        var left = away != null ? away * 1.3 / E.W.speed : Math.max(0, walk - Math.max(0, w.now - o.leaveAt)), time = bus.t[first.i] - w.now;
+      function best(l) { return l.slice().sort(function (a, b) { return a.rush - b.rush || a.cost - b.cost; })[0]; }
+      var low = best(list), told = o.told != null ? o.told : o.leave != null && o.leave <= w.now ? o.leave : null;
+      // The time to leave has come and the trip is open: you're taken to be on your way, and the bus stays until it has passed the stop. Without your
+      // location that goes too for a bus you could hardly reach any more if you were still at home: you were told to go, and in time.
+      var gone_ = mine && away == null && told != null && walk > 0 && !o.pick && mine.cost > low.cost + R.w.stay;
+      if ((!mine || gone_) && !o.gone && coming && (o.opened || o.going) && !res.when && s.access.mode !== 'tuk') {
+        var left = away != null ? away * 1.3 / E.W.speed : Math.max(0, walk - Math.max(0, w.now - (told != null ? Math.min(told, o.leaveAt) : o.leaveAt))), time = bus.t[first.i] - w.now;
         if (away == null || left <= time + 1) {
-          mine = its(E.again(R, { access: Object.assign({}, s.access, { min: Math.min(left, Math.max(0, time - 0.01)) }), legs: s.legs, egress: s.egress }, null, stay));
-          if (mine) setOff = o.leave;
+          var there = E.again(R, { access: Object.assign({}, s.access, { min: Math.min(left, Math.max(0, time - 0.01)) }), legs: s.legs, egress: s.egress }, null, stay), it = its(there);
+          if (it && (!mine || it.cost <= best(there).cost + R.w.stay)) { mine = it; setOff = o.leave; }
         }
       }
-      var low = list.slice().sort(function (a, b) { return a.rush - b.rush || a.cost - b.cost; })[0];
       x = mine && (setOff != null || o.pick || mine.cost <= low.cost + R.w.stay) ? mine : low;
       if (mine && x !== mine) keep.moved = null;
       // The one that was given up is in sight again, and you can still catch it: it's yours again.
@@ -570,7 +573,9 @@
       if (setOff != null) {                                         // the walk is still told as the whole of it
         if (o.legs[0].type !== 'bus') { d.legs[0].mins = o.legs[0].mins; d.legs[0].arr = Math.min(d.dep, d.legs[0].dep + d.legs[0].mins); }
       }
+      var still = o.first && same(d.first, o.first);
       Object.assign(o, { safer: null, hurry: null }, d, keep);
+      o.told = !still || !o.opened ? null : told != null ? told : null;
       if (res.when && res.when.by) o.later = o.later.filter(function (l) { return l.arrive <= res.when.min; });      // none that's too late
     }
 

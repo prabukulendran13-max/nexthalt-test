@@ -14,6 +14,10 @@
   var D = {};
 
   D.en = {
+    "toast.newPlan": "New plan, from where you are now",
+    "toast.other": "You're on the {route}. New plan: get off at {stop}.",
+    "toast.nextStop": "the next stop",
+    "toast.wrongWay": "Wrong way. Get off at {stop}.",
     "ride.wrongWay": "You're on the {route} towards {to}, the wrong way for {place}. Get off at the next stop, {stop}.",
     "ride.wrongBus": "You're on the {route} towards {to}. It doesn't get you to {place}.",
     "ride.other": "You're on the {route} towards {to}. New plan: get off at {stop}.",
@@ -448,6 +452,10 @@
   };
 
   D.si = {
+    "toast.newPlan": "නව සැලැස්මක්, ඔබ දැන් සිටින තැන සිට",
+    "toast.other": "ඔබ සිටින්නේ {route} බසයේය. නව සැලැස්ම: {stop} හිදී බසින්න.",
+    "toast.nextStop": "ඊළඟ නැවතුම",
+    "toast.wrongWay": "වැරදි මග. {stop} හිදී බසින්න.",
     "ride.wrongWay": "ඔබ සිටින්නේ {to} දෙසට යන {route} බසයේය. එය {place} වෙත යන මග නොවේ. ඊළඟ නැවතුම වන {stop} හිදී බසින්න.",
     "ride.wrongBus": "ඔබ සිටින්නේ {to} දෙසට යන {route} බසයේය. එය ඔබව {place} වෙත ගෙන නොයයි.",
     "ride.other": "ඔබ සිටින්නේ {to} දෙසට යන {route} බසයේය. නව සැලැස්ම: {stop} හිදී බසින්න.",
@@ -891,6 +899,10 @@
   };
 
   D.ta = {
+    "toast.newPlan": "புதிய திட்டம், நீங்கள் இப்போது இருக்கும் இடத்திலிருந்து",
+    "toast.other": "நீங்கள் {route} இல் இருக்கிறீர்கள். புதிய திட்டம்: {stop} இல் இறங்குங்கள்.",
+    "toast.nextStop": "அடுத்த நிறுத்தம்",
+    "toast.wrongWay": "தவறான வழி. {stop} இல் இறங்குங்கள்.",
     "ride.wrongWay": "நீங்கள் {to} நோக்கிச் செல்லும் {route} பேருந்தில் இருக்கிறீர்கள். அது {place}க்கான வழி அல்ல. அடுத்த நிறுத்தமான {stop} இல் இறங்குங்கள்.",
     "ride.wrongBus": "நீங்கள் {to} நோக்கிச் செல்லும் {route} பேருந்தில் இருக்கிறீர்கள். அது உங்களை {place}க்குக் கொண்டு செல்லாது.",
     "ride.other": "நீங்கள் {to} நோக்கிச் செல்லும் {route} பேருந்தில் இருக்கிறீர்கள். புதிய திட்டம்: {stop} இல் இறங்குங்கள்.",
