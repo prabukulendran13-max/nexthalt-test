@@ -299,8 +299,8 @@ html:not(.icons):not(.noicons) .ms { width: 1em; overflow: hidden; }
 /* ---------- directions ---------- */
 .trip-head { display: flex; align-items: flex-start; gap: 2px; padding: 8px 16px 10px 6px; border-bottom: 1px solid var(--mist); font-variant-numeric: tabular-nums; }
 .trip-head .th-main { flex: 1; min-width: 0; padding: 6px 0 0 4px; }
-.th-r1 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.th-r1 h2 { font-size: 21px; font-weight: 700; line-height: 1.25; margin: 0; }
+.th-r1 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; }      /* a long countdown gets a line of its own */
+.th-r1 h2 { flex: 1 1 55%; min-width: 0; font-size: 21px; font-weight: 700; line-height: 1.25; margin: 0; }
 .th-in { flex: none; font-size: 16px; font-weight: 700; color: var(--signal); }
 .th-r2 { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 2px; font-size: 15px; }
 .th-warn { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 14px; color: #6b3500; }

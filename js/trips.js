@@ -404,6 +404,8 @@
     function shownIn(o, from) { var l = busLegs(o.legs); return function (n, b) { var x = l[n + (from || 0)]; return !!x && same(b, x.bus); }; }
     function keepOf(o) { return { id: o.id, kinds: o.kinds, extra: o.extra, opened: o.opened, pick: o.pick, moved: o.moved }; }
 
+    // This bus isn't coming to that stop any more.
+    function passed(w, leg) { return !!leg && !w.some(function (b) { return b.key === leg.patternKey && same(b, leg.bus) && b.from <= leg.i && b.t[leg.i] != null; }); }
     // only: the number of one trip whose bus you've just changed.
     // open: the number of the trip on the screen, null for the list.
     function retime(res, at, only, open) {
@@ -422,6 +424,11 @@
       res.now = w.now; res.start = span(w, res.when).now; res.blind = !res.when && !!w.blind; res.usual = w.usual;
       res.all.forEach(function (o) {
         if (o.kind === 'walk') { Object.assign(o, walkView(o.walkM, res.from, res.to, res.start, res.when && res.when.by ? res.when.min : null), { id: o.id }); return; }
+        // Getting on this very moment: the bus that's just beyond the stop hasn't "gone", you're on it. That's known in a reading or two; 3 minutes at most.
+        if (at && at.trip === o.id && at.boarding && (at.leg == null || at.waiting) && passed(w, busLegs(o.legs)[at.leg || 0])) {
+          if (o.heldAt == null) o.heldAt = w.now;
+          if (w.now - o.heldAt < 3) return;
+        } else o.heldAt = null;
         if (at && at.trip === o.id && at.leg != null) {
           if (at.finished) { o.done = true; o.legs = behind(o.legs); } else if (at.waiting) resume(o, w, at); else onward(o, w, at);
           return;
