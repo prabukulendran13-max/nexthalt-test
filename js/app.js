@@ -1931,7 +1931,7 @@
   // Under the steps. The further off a bus is, the more its time can still move; and a page that's closed can't tell you anything.
   function hintOf(o) {
     var started = o.riding != null || o.waiting != null || o.done;
-    var text = started && !o.done ? t('go.keepOpen') : started || o.gone || o.direct ? '' : S.result.ahead > 0 ? t('go.checkDay') : o.leave - S.result.now >= 20 ? t('go.check', { time: clock(o.leave - 10) }) : '';
+    var text = started && !o.done ? t('go.keepOpen') : asked() && beforeLeaving(o) && S.result.ahead <= 0 ? t('go.keepLeave') : started || o.gone || o.direct ? '' : S.result.ahead > 0 ? t('go.checkDay') : o.leave - S.result.now >= 20 ? t('go.check', { time: clock(o.leave - 10) }) : '';
     return text ? h('div', { class: 'footnote hint', text: text }) : null;
   }
   // "I'm on it": your word for it, so the trip follows that bus from here.
@@ -1986,10 +1986,34 @@
       : sure && more ? t('trip.backSure', { time: clockNow(b.sure) }) + ' ' + t('trip.backMore', { time: clockNow(b.more) }) : t('trip.back', { time: clockNow(end) }) + (more ? ' ' + t('trip.backMaybe') : '');
     return h('div', { class: 'footnote hint', text: text });
   }
+  // One button, for whichever comes next: being told when to leave, then when to get off.
   function tripBar(o) {
+    var early = beforeLeaving(o) && o.leave - S.result.now >= 1, can = early ? !asked() : !(me.on && tripOpen()) && 'geolocation' in navigator;
     return h('div', { class: 'trip-bar' }, saveButton(o),
-      (me.on && tripOpen()) || o.direct || o.done || (S.result.when && !startable(o)) || !('geolocation' in navigator) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { readySound(); startMe(false); follow(true); renderPanel(); } },
-        t('trip.start')));
+      !can || o.direct || o.done || (S.result.when && !startable(o)) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { readySound(); if ('geolocation' in navigator) startMe(false); follow(true); tellLeave(); renderPanel(); } },
+        t(early ? 'trip.startLeave' : 'trip.start')));
+  }
+  function beforeLeaving(o) { return !o.direct && !o.gone && !o.done && o.riding == null && o.waiting == null; }
+  function asked() { return !!(S.trip && S.trip.asked && tripOpen()); }
+  // Time to leave, said out loud to whoever asked for it: five minutes before (if there's that much), when it's time, and again if the bus turns out to come
+  // earlier. By the clock, not by the last redraw: with the page in the background nothing is redrawn, but this may still get through.
+  function tellLeave() {
+    if (!S.trip || !S.trip.asked) return;
+    onTrip(function () {
+      var o = S.result && S.result.all[S.sel], k = S.trip.leave;
+      if (!o || !beforeLeaving(o) || S.result.ahead > 0) return;
+      var f = firstBus(o), left = o.leave - (Date.now() - TT.dayStart(Date.now())) / 60000, which = { route: f.routeId, dep: clock(f.dep) };
+      if (!k) k = S.trip.leave = { said: o.leave, soon: left < 7, now: left < 1 };
+      if (k.now) return;
+      if (me.fix && MP.haversine(me.fix, net.stops[f.board]) < 80) { k.now = true; return; }           // already there
+      function say(key, more) { ping(); toast(t(key, Object.assign({}, which, more)), 15000); track('leave-alert', { what: key }); }
+      if (left < 0.75) { k.now = true; say('leave.now'); }
+      else if (o.leave <= k.said - 3 && left <= 15) { k.said = o.leave; k.soon = k.soon || left < 6; say('leave.earlier', { time: clock(o.leave) }); }       // (further off it may well change back)
+      else {
+        k.said = Math.max(k.said, o.leave);
+        if (!k.soon && left <= 5.5) { k.soon = true; say('leave.soon', { time: whole(mins(Math.max(1, Math.round(left)))) }); }
+      }
+    });
   }
 
   // A trip for later can be started from an hour before you leave.
@@ -2695,9 +2719,10 @@
     if (!me.on || !me.fix || Date.now() - me.heard > 15000) { me.speed = 0; keepTrack(true); }
     keepTimes();
     if (touching) { held = true; return; }
-    if (S.view !== 'results' && S.view !== 'detail' && S.view !== 'route' && S.view !== 'stop') { syncStrip(); return; }
+    if (S.view !== 'results' && S.view !== 'detail' && S.view !== 'route' && S.view !== 'stop') { tellLeave(); syncStrip(); return; }
     settle();
     retime();
+    tellLeave();
     updatePanel();
   }
   body.addEventListener('pointerdown', function () { touching = true; });
@@ -2708,7 +2733,7 @@
   // Every 20 s, whatever the network does. Back from a pocket: at once, with what's still known, and not with where you were when it went in.
   var hiddenAt = 0, awakeAt = 0;
   setInterval(function () {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') { tellLeave(); return; }
     if (live.reading) updateLiveLines(); else pollLive();
   }, 20000);
   document.addEventListener('visibilitychange', function () {
@@ -2847,7 +2872,7 @@
    * below see it as if it were the open one. */
   function follow(asked) {
     var was = S.trip && S.view === 'detail' && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip : {}, o = S.result.all[S.sel];
-    S.trip = { asked: asked || was.asked || false, until: asked ? Date.now() + (Math.max(0, (o.leave || 0) - S.result.now) + 90) * 60000 : was.until || 0 };
+    S.trip = { asked: asked || was.asked || false, leave: was.leave || null, until: asked ? Date.now() + (Math.max(0, (o.leave || 0) - S.result.now) + 90) * 60000 : was.until || 0 };
     PARTS.forEach(function (k) { S.trip[k] = S[k]; });
   }
   function tripOpen() { return S.view === 'detail' && (!S.trip || (S.result === S.trip.result && S.sel === S.trip.sel)); }

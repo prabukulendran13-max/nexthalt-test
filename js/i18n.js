@@ -14,6 +14,11 @@
   var D = {};
 
   D.en = {
+    "go.keepLeave": "Keep this page open to be told when to leave, and when to get off.",
+    "leave.earlier": "Your bus is coming earlier: leave by {time}",
+    "leave.now": "Leave now for the {dep} {route}",
+    "leave.soon": "Leave in {time} for the {dep} {route}",
+    "trip.startLeave": "Tell me when to leave",
     "why.first": "First of the day",
     "bonus.headLikely": "{arrive} if you catch an earlier {route} at {stop}, {late} if not",
     "bonus.cardLikely": "{arrive} if you catch an earlier {route}, {late} if not",
@@ -466,6 +471,11 @@
   };
 
   D.si = {
+    "go.keepLeave": "පිටත් විය යුතු විටත් බැසිය යුතු විටත් දැන ගැනීමට මෙම පිටුව විවෘතව තබන්න.",
+    "leave.earlier": "ඔබේ බසය කලින් එයි: {time} ට පෙර පිටත් වන්න",
+    "leave.now": "{dep} {route} බසයට දැන් පිටත් වන්න",
+    "leave.soon": "{dep} {route} බසයට {time}කින් පිටත් වන්න",
+    "trip.startLeave": "පිටත් විය යුතු විට කියන්න",
     "why.first": "දවසේ පළමු ගමන",
     "bonus.headLikely": "{stop} හිදී කලින් {route} බසයක් අල්ලාගත හොත් {arrive}, නැත්නම් {late}",
     "bonus.cardLikely": "කලින් {route} බසයක් අල්ලාගත හොත් {arrive}, නැත්නම් {late}",
@@ -927,6 +937,11 @@
   };
 
   D.ta = {
+    "go.keepLeave": "எப்போது புறப்பட வேண்டும், எப்போது இறங்க வேண்டும் என அறிய இந்தப் பக்கத்தைத் திறந்தே வைத்திருங்கள்.",
+    "leave.earlier": "உங்கள் பேருந்து முன்னதாக வருகிறது: {time}க்குள் புறப்படுங்கள்",
+    "leave.now": "{dep} {route}க்கு இப்போது புறப்படுங்கள்",
+    "leave.soon": "{dep} {route}க்கு இன்னும் {time} புறப்படுங்கள்",
+    "trip.startLeave": "எப்போது புறப்படுவது என்று சொல்",
     "why.first": "நாளின் முதல் பயணம்",
     "bonus.headLikely": "{stop} இல் முந்தைய {route} கிடைத்தால் {arrive}, இல்லையெனில் {late}",
     "bonus.cardLikely": "முந்தைய {route} கிடைத்தால் {arrive}, இல்லையெனில் {late}",
