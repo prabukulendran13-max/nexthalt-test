@@ -24,6 +24,7 @@
     DAY = 330,                            // minutes ahead searched; to the end of service when that's near
     KNOWN = 10 * MIN;                     // how long a bus out of sight is still counted on (feed.js)
   var WORRY = 5, CALM = 3, LOST = 60;     // chance x minutes later that's worth a warning, and that ends one; what no way on counts as
+  var GAMBLE = 0.4;                               // nothing to count on any more: a change this likely to fail is then still worth knowing (engine.js: allowed)
   var PLANNED = { home: 0.6, near: 0 };            // leaving at a time to come, or the day's first buses: a minute at home before you go (studies: 0.54 to 0.68)
   var TUK = { first: 110, km: 90, speed: 300 };   // Rs for the first km and each after (set rate, March 2026); metres a minute
 
@@ -84,7 +85,7 @@
         live = [];
         L.buses.forEach(function (b) {
           var p = b.place !== undefined ? b.place : b.dir && !b.wrongWay && (b.off <= 150 || b.atStart) && b.state !== 'depot' ? { along: b.along, t: b.heard, stuck: 0 } : null;
-          if (p && now - p.t < KNOWN) live.push({ reg: b.registration_number, key: b.dir.route.id + ':' + b.dir.key, along: p.along, atStart: b.atStart, leaving: b.leaving, t: p.t, still: b.stillFor / MIN, stuck: p.stuck });
+          if (p && now - p.t < KNOWN) live.push({ reg: b.registration_number, key: b.dir.route.id + ':' + b.dir.key, along: p.along, ahead: p.ahead, atStart: b.atStart, leaving: b.leaving, t: p.t, still: b.stillFor / MIN, stuck: p.stuck });
         });
         if (!live.length && !L.buses.some(function (b) { return now - b.heard < KNOWN; })) live = null;
       }
@@ -156,6 +157,11 @@
         var dawn = Math.floor(R.trips.reduce(function (m, x) { return Math.min(m, x.leave); }, Infinity)) - 1;
         if (dawn > s.now) R = E.search(net, w, ask(to, w, a, b, upTo(w, dawn, null, DAY)), plan);
       }
+      // Nothing you can count on any more: then the gamble is worth knowing, with its warning.
+      if (!tuk && !R.trips.length && a.length && b.length) {
+        var G = E.search(net, w, ask(to, w, a, b, s), Object.assign({}, plan, { risky: GAMBLE }));
+        if (G.trips.length) R = G;
+      }
       // With a tuk, that is: but for the smaller part of the way. Further than that, you'd simply take one all the way.
       if (tuk) {
         var most = km(from, to) * 1000 * 0.5;
@@ -174,6 +180,12 @@
       function helps(t) { return all == null || (all > 400 && t.walkM < all * 0.8); }
       var good = bus.filter(helps); good.rest = (bus.rest || []).filter(helps);
       return { R: R, T: T, bus: good, tuk: tuk.filter(helps), walk: all };
+    }
+    // The buses of a trip you're on, timed again. When none of its changes can be counted on any more, the gamble is still better than "no more buses",
+    // unless there's another way that is.
+    function onwards(R, shape, on, stay) {
+      var l = E.again(R, shape, on, stay);
+      return l.length ? l : E.again(Object.assign({}, R, { w: Object.assign({}, R.w, { risky: 1 }) }), shape, on, stay).filter(function (a) { return !R.trips.length || a.cost <= R.trips[0].cost + R.w.stay; });
     }
     function lastOff(x) { var off = x.way.off; while (off.way) off = off.way.off; return off; }
     function end(x) { var c = x.way; while (c.off.way) c = c.off.way; var w = c.off.walk.end; return c.b.t[c.j] + (w.min != null ? w.min : w.m / E.W.speed); }
@@ -392,7 +404,8 @@
       var res = { from: from, to: to, roads: roads, all: [], now: B.now, start: s.R.q.now, when: then, asked: when || null, over: over, ahead: daysTo(then), loose: null, blind: !then && B.blind, usual: B.usual, buses: B, madeOn: TT.dayStart(Date.now()) };
       function add(R, trips, kind, extra) {
         trips.forEach(function (t) {
-          var list = E.again(R, t.shape), x = list.filter(function (a) { return a.call.b === t.first; })[0] || list[0];
+          var ids = t.legs.filter(function (l) { return l.type === 'bus'; }).map(function (l) { return l.bus.id; });      // the very buses it was chosen with
+          var list = E.again(R, t.shape, null, function (n, b) { return b.id === ids[n]; }), x = list.filter(function (a) { return a.call.b === t.first; })[0] || list[0];
           // (The one to leave with is the engine's, even if a later one promises the same arrival: of 803 such pairs on real buses the later start got there
           // 5 minutes later or more in 22%, by over an hour on average. An early start catches connections nobody could promise.)
           if (x) res.all.push(Object.assign(dress(R, x, list, from, to, kind), { extra: !!extra, clear: !!t.clear, kinds: kind === 'tuk' ? [R.q.by != null ? 'later' : 'sooner'] : (t.why || []).map(function (y) { return y.what; }) }));
@@ -644,7 +657,7 @@
         return;
       }
       var R = E.search(net, w, ask(o.to, w, [], ends(o.to, true, tuk), { aboard: { bus: b.id, i: b.from } }));
-      var x = E.again(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, b.id, shownIn(o, at.leg))[0], best = R.trips[0];
+      var x = onwards(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, b.id, shownIn(o, at.leg))[0], best = R.trips[0];
       if (!x) return;
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(busLegs(o.legs)[at.leg])) }), v = r.v;
       v.legs[0] = Object.assign({}, o.legs[r.at], { arr: v.legs[0].arr, dep: Math.min(o.legs[r.at].dep, Math.floor(w.now)), on: true, source: b.source, bus: v.legs[0].bus });
@@ -657,10 +670,11 @@
     function resume(o, w, at) {
       var L = o.whole || o.shape, s = L.legs[at.leg], stop = net.lines[s.key].stops[s.i], prev = L.legs[at.leg - 1], off = prev && net.lines[prev.key].stops[prev.j];
       // Another stop to walk to: what's left of it, by where you are if that's known, else by how long ago you got off.
-      if (o.waiting !== at.leg) o.offAt = w.now;
+      // (After a reload too: the moment you got off is kept, else you'd be back at the last stop with the walk still to do.)
+      if (o.waiting !== at.leg) o.offAt = at.off != null ? w.now - Math.max(0, Date.now() - at.off) / 60000 : w.now;
       var m = off && off !== stop ? E.between(net, off, stop) || 0 : 0, left = at.away != null ? (at.away <= 40 ? 0 : at.away * 1.3 / E.W.speed) : Math.max(0, m / E.W.speed - (w.now - o.offAt));
       var here = m && left > 0.5 ? { id: stop, m: Math.round(left * E.W.speed), min: left } : { id: stop, m: 0 };
-      var R = E.search(net, w, ask(o.to, w, [here], ends(o.to, true, o.kind === 'tuk'))), list = E.again(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, null, shownIn(o, at.leg));
+      var R = E.search(net, w, ask(o.to, w, [here], ends(o.to, true, o.kind === 'tuk'))), list = onwards(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, null, shownIn(o, at.leg));
       var next = busLegs(o.legs)[at.leg], x = list.filter(function (a) { return same(a.call.b, next.bus); })[0];
       if (w.blind && o.known && o.waiting === at.leg && !o.gone && next.dep != null && w.now < next.dep) return;          // no news isn't news
       // No live buses, or its first trip of the day and not in sight yet, and its time has come: it's given a few minutes here too.

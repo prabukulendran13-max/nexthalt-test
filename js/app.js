@@ -1046,7 +1046,7 @@
       var key = legKey(idx), s = S.me[key] || {}, b = s.on && busById(S.ride[key]);
       first = first || leg;
       if (s.on) at = { trip: o.id, leg: n, key: leg.patternKey, bus: b && busAt(b, legRange(leg)) != null ? b.registration_number : null, along: s.along, seen: s.t };
-      else if (s.done) at = { trip: o.id, leg: n + 1, waiting: true };
+      else if (s.done) at = { trip: o.id, leg: n + 1, waiting: true, off: s.done };
       n++;
     });
     if (at) {
@@ -2454,7 +2454,7 @@
     if (on || (beside && (!was || b.along >= was.along - 50))) {
       var spot = was && Math.abs(b.along - was.spot) <= 120 ? was.spot : b.along, since = was && spot === was.spot && !b.atStart ? was.since : b.heard;      // the wait at the first stop doesn't count
       if (on) live.road[id] = { dir: b.direction_id, along: b.along, t: b.heard, spot: spot, since: since };
-      return { along: b.along, t: b.heard, stuck: (b.heard - since) / 60000 };
+      return { along: b.along, ahead: b.ahead, t: b.heard, stuck: (b.heard - since) / 60000 };
     }
     return { along: was.along, t: was.t, stuck: 0 };
   }
@@ -2574,9 +2574,10 @@
       if (same.length) close = same;
       if (close.length && close.every(function (x) { return Math.abs(x.c.along - close[0].c.along) < 30; })) pick = close[0].c;
     }
-    var far = cands[cands.length - 1], near = cands[0];
-    if (g.stopAt.some(function (m) { return m > near.along - 40 && m < far.along - 40; })) far = near;
-    var r = pick ? { off: pick.off, along: pick.along } : { off: far.off, along: far.along, unsure: true };
+    // With a stop between the two it's put at the nearer one, or that stop would be called passed; ahead = the other, for the stops beyond both.
+    var far = cands[cands.length - 1], near = cands[0], ahead = null;
+    if (g.stopAt.some(function (m) { return m > near.along - 40 && m < far.along - 40; })) { ahead = far.along; far = near; }
+    var r = pick ? { off: pick.off, along: pick.along } : { off: far.off, along: far.along, unsure: true, ahead: ahead };
     var nowCands = r.unsure ? cands : [r];
     r.back = -Infinity;
     prevCands.forEach(function (p) { nowCands.forEach(function (c) { r.back = r.back === -Infinity ? p.along - c.along : Math.min(r.back, p.along - c.along); }); });
@@ -2593,11 +2594,11 @@
     var h = (live.hist[b.bus_id] || []).filter(function (x) { return x.dir === b.direction_id && now - x.t < 6 * 60 * 1000; });
     var prev = h[h.length - 1];
     if (prev && prev.t === b.timestamp) {   // the same reading as last time
-      b.dir = d; b.along = prev.along; b.off = prev.off; b.wrongWay = prev.wrongWay; b.atStart = !!prev.atStart; b.leaving = !!prev.leaving;
+      b.dir = d; b.along = prev.along; b.ahead = prev.ahead; b.off = prev.off; b.wrongWay = prev.wrongWay; b.atStart = !!prev.atStart; b.leaving = !!prev.leaving;
       return;
     }
     var pr = pickAlong(g, alongCands(g, b), prev, b.timestamp);
-    b.dir = d; b.along = pr.along; b.off = pr.off;
+    b.dir = d; b.along = pr.along; b.ahead = pr.ahead; b.off = pr.off;
     b.atStart = waitingAt(b, net.stops[d.route.dirs[d.key].stops[0]]); b.leaving = !b.atStart && !!live.wait[b.bus_id];
     // Lanka Metro sometimes gives a bus its next trip's direction before it reaches the end of
     // the line (this morning a CM04 drove 6 km the wrong way for its label). A bus seen going
@@ -2606,7 +2607,7 @@
     b.wrongWay = !b.atStart && !!prev && (sure ? pr.back > 150 || (prev.wrongWay && pr.back > -30) : prev.wrongWay);
     if (!sure && prev && pr.back > 0) { b.along = prev.along; live.hist[b.bus_id] = h; return; }             // beside it, and nothing learnt about how far along
     h = h.filter(function (x) { return x.along <= b.along + 50; });
-    h.push({ t: b.timestamp, along: b.along, off: b.off, lat: b.lat, lng: b.lng, dir: b.direction_id, unsure: !!pr.unsure, wrongWay: b.wrongWay, atStart: b.atStart, leaving: b.leaving });
+    h.push({ t: b.timestamp, along: b.along, ahead: b.ahead, off: b.off, lat: b.lat, lng: b.lng, dir: b.direction_id, unsure: !!pr.unsure, wrongWay: b.wrongWay, atStart: b.atStart, leaving: b.leaving });
     live.hist[b.bus_id] = h;
   }
 

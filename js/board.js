@@ -47,11 +47,15 @@
 
       // A bus at `along` metres at minute `seen`: the first stop still ahead, and when it passes each. Until it has passed a stop
       // it's still to come there, however late: never a time gone by.
-      function from(key, along, seen) {
+      // ahead: just come into sight where the road goes out and back, it may be there as well. The stops beyond are timed from that: too early costs a
+      // few minutes' wait, too late the bus (CM03 at Apeksha Hospital: 5 minutes).
+      function from(key, along, seen, ahead) {
         var at = net.lines[key].at, i = 0;
         while (i < at.length && at[i] < along - 40) i++;
-        var ride = P.along({ key: key, from: along, at: at, hour: hour, pace: pace, live: traffic, scale: scale });
-        return { from: i, seen: seen, t: at.map(function (m, n) { return n < i ? null : Math.max(now + 0.05, seen + long(ride[n])); }) };
+        function ride(x) { return P.along({ key: key, from: x, at: at, hour: hour, pace: pace, live: traffic, scale: scale }); }
+        var far = ride(along), near = ahead > along ? ride(ahead) : null, t = [];
+        at.forEach(function (m, n) { t.push(n < i ? null : Math.max(now + 0.05, t[n - 1] || 0, seen + long(near && m > ahead ? near[n] : far[n]))); });
+        return { from: i, seen: seen, t: t };
       }
 
       // On the road.
@@ -62,7 +66,7 @@
         if (o.start) (gone[b.key] = gone[b.key] || []).push(o.start);
         coming[b.reg] = { route: L.route, key: b.key, min: left < END ? -(b.still || 0) : seen - now + run(b.key, b.along, L.length - END / 2, hour) };
         if (left < END || stuck(b.stuck) === 1) return;                            // it has arrived; or it's parked
-        var r = from(b.key, b.along, seen);
+        var r = from(b.key, b.along, seen, b.ahead);
         // Moved off, but still within 350 m of its first stop: buses circle in the terminal, stop at the exit or settle down again (22 of 248 were still there
         // 3 minutes later, 30-31 Dec 2026). It's due there now and may have just gone; it has gone once it's out.
         if (b.leaving) for (; r.from > 0;) r.t[--r.from] = now + 0.05;
@@ -93,10 +97,13 @@
         });
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60, fresh: fresh }).forEach(function (s) {
-          var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), unseen = s.how === 'nobody' && s.due < 0 && fresh(s.start), from = 0;
+          var out0 = (N.out || {})[key] || 0, leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due - out0)) : s.leaves), unseen = s.how === 'nobody' && s.due < 0 && fresh(s.start), from = 0;
           // Not in the feed yet, so it hasn't left: they come up in it standing at their first stop, 3 to 6 minutes before they go.
           if (unseen) leaves = Math.max(leaves, now + 2);
           var m = profile(key, leaves);
+          // The ride has getting out of the terminal in it (five minutes at Pettah and Fort). Standing there past its time, a bus has usually had part of that already.
+          var had = s.how === 'waiting' ? Math.max(0, Math.min(out0, leaves - (s.start.t - x.day) / MIN - N.leaves)) : 0;
+          if (had) m = m.map(function (r, i) { return i ? Math.max(r - had, 0.5) : 0; });
           out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: from, unseen: unseen, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r, i) { return i || s.due <= 0 || leaves > now + s.due + N.leaves + 0.1 ? leaves + r : now + s.due; }) }, doubt(s.start, 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));
         });
       });
@@ -106,7 +113,7 @@
     // The chance that a bus which has stood `m` minutes in one spot part-way won't come: of 9 that had stood 8 minutes, away from the ends of the line,
     // 6 went on, mostly within 2 more (29-30 Dec 2026). After half an hour it's parked.
     function stuck(m) { return !m || m < 8 ? 0 : m >= 30 ? 1 : Math.min(0.9, 0.25 + (m - 8) * 0.05); }
-    // A bus still standing at its first stop `over` minutes after its time: how much longer it typically stays (120 departures, 29-30 Dec 2026).
+    // A bus still standing at its first stop `over` minutes after its time (and what getting out of there takes): how much longer it typically stays (120 departures, 29-30 Dec 2026).
     function still(over) { return over < 1 ? 0 : over < 7 ? 2 : over < 12 ? 4 : 8; }
     function id(key, start, day) { return key + '@' + Math.round((start.t - day) / MIN); }
 
@@ -128,6 +135,7 @@
     function miss(slack, ahead, bus, i, first) {
       var r = N.range, sd;
       if (first && starts(bus, i)) return missStart(slack, ahead, bus);
+      if (!first && starts(bus, i)) slack += 2;             // half the buses stand at their first stop for two minutes past their time (OFF)
       if (first) sd = (bus.live ? wide(bus.timed ? r.live.early : r.usual.early, ahead) : wide(bus.timed ? r.notLeftLive.early : r.notLeftUsual.early, bus.t[i] - bus.t[0])) / 1.2816;
       else sd = wide(bus.live ? N.miss.going : N.miss.notLeft, bus.live ? Math.max(1, ahead) : Math.max(1, Math.min(45, ahead))) * (bus.timed ? 1 : N.miss.usual);
       if (bus.how === 'timetable') sd *= 1.2;             // no live buses at all: about that much wider
