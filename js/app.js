@@ -58,7 +58,12 @@
     if (Array.isArray(c)) { c.forEach(function (x) { append(el, x); }); return; }
     el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
   }
-  function icon(name, cls) { return h('span', { class: 'ms' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true', text: name }); }
+  // Icons are a font (index.html waits for it). If it never comes, the ones that mean something are plain characters, not their names as words.
+  var PLAIN = { arrow_back: '←', arrow_forward: '→', chevron_right: '›', expand_more: '▾', expand_less: '▴', close: '×', menu: '☰', swap_vert: '⇅', my_location: '◎', check: '✓', bookmark: '☆', edit: '✎', warning: '!', info: 'i', open_in_new: '↗', trip_origin: '○' };
+  function noIcons() { return document.documentElement.classList.contains('noicons'); }
+  function icon(name, cls) { return h('span', { class: 'ms' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true', text: noIcons() ? PLAIN[name] || '' : name }); }
+  window.plainIcons = function () { document.querySelectorAll('.ms').forEach(function (e) { if (/^[a-z_]{2,}$/.test(e.textContent.trim())) e.textContent = PLAIN[e.textContent.trim()] || ''; }); };
+  if (noIcons()) window.plainIcons();
 
   function fmtDist(m) {
     if (m < 1000) return t('unit.m', { n: Math.max(10, Math.round(m / 10) * 10) });
@@ -235,8 +240,8 @@
 
   function onGoogleFailure(kind) {
     G.ok = false;
-    // Address search keeps working on its own key; only turn it off if it shares this one.
-    if (PLACES_KEY === KEY) G.placesOk = false;
+    // The key refused: then the search that shares it is off as well. A lost signal says nothing about the search.
+    if (kind === 'rejected' && PLACES_KEY === KEY) G.placesOk = false;
     var ph = $('#map-placeholder');
     ph.hidden = false;
     G.failure = kind;
@@ -264,14 +269,20 @@
     { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#7d8a99' }] }
   ];
 
+  var mapTries = 0;
   async function initGoogle() {
     if (!KEY) { $('#map-placeholder').hidden = false; return; }
     try {
       await loadGoogle();
       await google.maps.importLibrary('maps');
     } catch (e) {
-      console.warn(e); onGoogleFailure('network'); return;
+      console.warn(e); onGoogleFailure('network');
+      // Tried again when the signal is back: after 15 seconds, then less and less often.
+      if (mapTries < 8) setTimeout(function () { if (!G.ok) initGoogle(); }, 15000 * ++mapTries);
+      return;
     }
+    if (G.ok) return;
+    G.failure = null; $('#map-placeholder').hidden = true;
     defineHtmlMarker();
     G.map = new google.maps.Map($('#map'), {
       center: COLOMBO, zoom: 11, minZoom: 9,
@@ -625,9 +636,9 @@
   async function placesFetch(url, fieldMask, payload) {
     var headers = { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY };
     if (fieldMask) headers['X-Goog-FieldMask'] = fieldMask;
-    var res = await fetch(url, payload
+    var res = await within(8000, fetch(url, payload
       ? { method: 'POST', headers: headers, body: JSON.stringify(payload) }
-      : { headers: headers });
+      : { headers: headers }));
     if (!res.ok) throw new Error('Places API ' + res.status);
     return res.json();
   }
@@ -661,6 +672,7 @@
       });
     } catch (e) {
       console.warn(e);
+      if (!/Places API 4/.test(e.message)) return 'offline';           // no signal, not a refusal: worth asking again
       if (G.placesOk) toast(t('toast.placesOff'), 6000);
       G.placesOk = false;
       return [];
@@ -680,9 +692,13 @@
     clearTimeout(sugTimer);
     // Google counts every request against the daily limit, so ask only once typing pauses for 0.6 s.
     if (q.trim().length >= 3 && PLACES_KEY && G.placesOk) {
-      sugTimer = setTimeout(async function () {
+      sugTimer = setTimeout(async function ask() {
         var remote = await googleMatches(q, seq);
         if (remote === null || seq !== sugSeq || S.active !== which) return;
+        if (remote === 'offline') {                                    // said in the list, and asked again until there's an answer
+          if (!suggestEl.hidden) { renderSuggest(base.concat(local), q, 'offline'); sugTimer = setTimeout(ask, 4000); }
+          return;
+        }
         // Google's own entry for a bus stop we already list would be a second row for the same place.
         var near = local.slice(0, remote.length ? 3 : 5);
         renderSuggest(base.concat(near, remote), q, false);
@@ -721,8 +737,8 @@
         onClick: function () { if (Date.now() - sugShown > 400) chooseSuggestion(it); }
       }, ico, h('div', { class: 'sug-text' }, h('div', { class: 'sug-main' }, boldMatch(it.main, it.match)), sub)));
     });
-    if (!items.length && q.trim()) {
-      var note = !PLACES_KEY || !G.placesOk ? t('sug.noMatch')
+    if ((!items.length || pending === 'offline') && q.trim()) {
+      var note = pending === 'offline' ? t('sug.offline') : !PLACES_KEY || !G.placesOk ? t('sug.noMatch')
         : q.trim().length < 3 ? t('sug.keepTyping') : t(pending ? 'sug.searching' : 'sug.nothing');
       suggestEl.appendChild(h('div', { class: 'sug-note', text: note }));
     }
@@ -1415,6 +1431,7 @@
       return h('li', { class: 'saved-item' },
         h('button', { class: 'saved-open', type: 'button', onClick: function () { openSavedRoute(r); } },
           h('div', { class: 'saved-ends' }, h('span', { text: pointName(r.from) }), icon('arrow_forward'), h('span', { text: pointName(r.to) })),
+          r.when && !whenPast(r.when) ? h('div', { class: 'st-sub', text: whenText(r.when) }) : null,
           routes.length ? h('div', { class: 'saved-routes' }, routes.map(function (id) { return badge(id, { sm: true }); })) : null),
         h('button', {
           class: 'icon-btn', type: 'button', 'aria-label': t('saved.remove', { from: pointName(r.from), to: pointName(r.to) }),
@@ -1424,6 +1441,7 @@
   }
   function openSavedRoute(r) {
     S.from = r.from; S.to = r.to;
+    if (r.when && !whenPast(r.when)) { S.when = r.when; syncWhen(); }         // saved for a day and time that are still to come
     fromInput.value = pointName(r.from); toInput.value = pointName(r.to);
     syncClearButtons();
     runPlan();
@@ -1460,7 +1478,7 @@
         if (id) { ACC.remove(id).then(function () { toast(t('toast.removed')); }, failToast); return; }
         var st = ACC.state();
         track('route-saved');
-        ACC.save(from, to, o.routes).then(function () {
+        ACC.save(from, to, o.routes, S.when && !S.when.first && !whenPast(S.when) ? S.when : null).then(function () {
           toast(t(!st.user && st.configured ? 'toast.savedDevice' : 'toast.saved'), 5000);
         }, failToast);
       }
@@ -1585,7 +1603,9 @@
 
   // A first bus that may not come, or that you'd have to run for.
   function doubtText(o) {
-    var d = o.doubt, leg = o.waiting != null ? o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting] : firstBus(o), then = d.last ? t(dayKey(d.unseen ? 'warn.ifnotLost' : 'warn.lost')) : d.arrive != null ? t(d.unseen ? 'warn.ifnot' : 'warn.missed', { time: clock(d.arrive) }) : '';
+    var d = o.doubt;
+    if (d.just) return t('warn.now') + ' ' + (!d.just.route ? t(dayKey('warn.nowLost')) : t(d.just.stop ? 'warn.nowOther' : 'warn.nowNext', { route: d.just.route, stop: d.just.stop ? stopName(d.just.stop) : '', time: clock(d.just.dep), arrive: clock(d.just.arrive) }));
+    var leg = o.waiting != null ? o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting] : firstBus(o), then = d.last ? t(dayKey(d.unseen ? 'warn.ifnotLost' : 'warn.lost')) : d.arrive != null ? t(d.unseen ? 'warn.ifnot' : 'warn.missed', { time: clock(d.arrive) }) : '';
     return [d.unseen ? mayNot(d, leg.routeId, ownTime(leg)) : S.result.when ? t('warn.soon', { wait: whole(mins(Math.max(1, d.spare))) }) : t('warn.rush', { wait: whole(mins(Math.max(1, d.spare))) }), then].filter(Boolean).join(' ');
   }
 
@@ -1777,7 +1797,7 @@
 
   // Google Maps directions from a to b (a free link, not an API call). Six decimals is about 10 cm.
   function gmapsUrl(a, b, mode) {
-    function ll(p) { return +p.lat.toFixed(6) + ',' + +p.lng.toFixed(6); }
+    function ll(p) { return p.via ? encodeURIComponent(p.name + ', Sri Lanka') : +p.lat.toFixed(6) + ',' + +p.lng.toFixed(6); }      // a built-in place: where it is, not its stop
     return 'https://www.google.com/maps/dir/?api=1&origin=' + ll(a) + '&destination=' + ll(b) + '&travelmode=' + mode;
   }
   function backBtn(label, onClick) {
@@ -1800,6 +1820,7 @@
     var back = backBtn(t('detail.back'), goBack), sum, main, side = '', started = o.riding != null || o.waiting != null || o.done;
     var home = o.legs[o.legs.length - 1];
     if (o.done && strayed(o)) main = t('go.strayed');
+    else if (o.done && arrived(o)) main = t('me.arrived', { place: pointName(o.to) });
     else if (o.done) {
       var far = home.type === 'tuk' || (home.type === 'walk' && home.mins >= 3);
       main = far ? t(home.type === 'tuk' ? 'step.tuk' : 'step.walk', { place: pointName(o.to) }) : t('go.arrived', { place: pointName(o.to) });
@@ -1831,7 +1852,7 @@
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),
         gone ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { onBus(o, gone); } }, t('go.onIt')) : null) : null,
       o.offer && o.offer.x ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { track('quicker-way'); TR.swap(S.result, o); refreshView(); refreshMap(); body.scrollTop = 0; } },
-        h('span', { text: t('go.quicker', { route: firstBus(o.offer).routeId, stop: stopName(firstBus(o.offer).board), time: clock(o.offer.arrive) }) }), icon('chevron_right')) : null,
+        h('span', { text: t(o.offer.kind === 'tuk' ? 'go.quickerTuk' : 'go.quicker', { route: firstBus(o.offer).routeId, stop: stopName(firstBus(o.offer).board), time: clock(o.offer.arrive), fare: price(o.offer) }) }), icon('chevron_right')) : null,
       o.safer && !started ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, o.safer.id); } }, h('span', { text: t(ownStop(o) ? 'go.saferStop' : 'go.safer', { leave: clock(o.safer.leave) }) })) : null,
       sooner ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, null); } }, h('span', { text: t('go.back') })) : null,
       o.hurry && !started && !S.result.when ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, o.hurry.id); } }, h('span', { text: t('go.hurry', { route: firstBus(o).routeId, time: clock(o.hurry.dep), arrive: clock(o.hurry.arrive) }) })) : null,
@@ -1840,6 +1861,7 @@
       o.offer && !o.offer.x ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { TR.switchTo(o); refreshView(); refreshMap(); } },
         h('span', { text: t('go.offer', { stop: stopName(o.offer.legs[0].alight), routes: o.offer.routes.slice(1).join(', '), time: clock(o.offer.arrive) }) }), icon('chevron_right')) : null));
   }
+  function arrived(o) { return me.on && !!me.fix && Date.now() - me.heard < 60000 && MP.estimateWalk(me.fix, o.to) + (o.to.via ? o.to.via.walk || 0 : 0) <= Math.max(40, Math.min(me.fix.acc || 0, 80)); }
   // Its last bus is over, but you're nowhere near where it should have left you.
   function strayed(o) {
     var end = o.legs.filter(function (l) { return l.type === 'bus'; }).pop();
@@ -1858,6 +1880,7 @@
     if (stillAt(o.legs[idx], b)) { toast(t('ride.stillAt', { stop: stopName(o.legs[idx].board) }), 7000); return; }
     track('on-this-bus', { route: o.legs[idx].routeId });
     readySound();
+    o.missed = o.moved;
     delete S.notOn[key];
     S.ride[key] = b.bus_id;
     S.me[key] = { on: true, along: Math.max(R.boardAt, b.along || 0), t: Date.now(), tap: Date.now() };
@@ -1988,7 +2011,7 @@
       text = b && b.place && b.place.stuck >= 8 && n ? t('live.stuck', { time: whole(mins(b.place.stuck)), stops: t('stops', { n: n }) }) : ago > 1.7 ? t(n ? 'live.lost' : 'live.lostNear', { time: whole(mins(ago)), stops: t('stops', { n: n }), when: soon(leg.dep) }) : b && Math.abs(R.boardAt - b.along) <= 40 ? t('live.here') : n ? t(leg.dep <= S.result.now ? 'live.dueNow' : 'live.in', { when: soon(leg.dep), stops: t('stops', { n: n }) }) : t('live.near', { when: soon(leg.dep) });
       return h('div', { class: 'st-sub live ok' }, h('span', { text: text }));
     }
-    if (S.result.when && leg.due != null) text = t('word.' + leg.source) + (R.board === 0 ? '' : ': ' + t('live.setsOff', { stop: stopName(R.d.stops[0]), time: clock(leg.due) }));
+    if (S.result.when && leg.due != null) text = t('word.' + leg.source) + (R.board === 0 ? '' : ': ' + t('live.setsOff', { stop: stopName(R.d.stops[0]), time: clock(leg.due), here: clock(leg.dep) }));
     else if ((leg.how === 'waiting' || leg.how === 'coming') && leg.due != null && leg.due < S.result.now - 2) text = t('live.overdue', { time: clock(leg.due), stop: stopName(R.d.stops[0]) });
     else text = t('word.' + leg.source) + ': ' + (leg.how === 'waiting' || leg.how === 'coming' ? R.board === 0 ? t('live.leavesHere') : t('live.leaves', { stop: stopName(R.d.stops[0]) }) : t('live.unseen'));
     return h('div', { class: 'st-sub src-line' }, h('span', { text: text }));
@@ -2016,10 +2039,16 @@
   function stillAt(leg, b) {
     return !!(b && me.on && me.fix && Date.now() - me.heard < 30000 && me.fix.acc <= 100 && MP.haversine(me.fix, net.stops[leg.board]) < 120 && Date.now() - b.heard < 90000 && MP.haversine(me.fix, b) > 400);
   }
+  // "I'm on that bus" taken back: then you missed it, as it said before.
+  function missedAgain() {
+    var o = S.result.all[S.sel];
+    if (o && o.missed && !o.moved) o.moved = Object.assign({}, o.missed, { at: S.result.now });
+    if (o) o.missed = null;
+  }
   function notOn(key) {
     S.notOn[key] = S.ride[key]; delete S.ride[key];
     S.me[key] = { no: Date.now() };
-    S.result.all[S.sel].offer = null;
+    S.result.all[S.sel].offer = null; missedAgain();
     refreshView();
   }
   // The stops your bus still has to pass before yours.
@@ -2128,7 +2157,7 @@
       return h('div', { class: 'sl-next' }, list.slice(0, 3).map(function (c) {
         var d = Math.floor(c.dep) - now;
         return h('span', { class: 'sl-time' + (c.source === 'live' ? ' ok' : '') }, h('b', { text: clockNow(c.dep) }), isToday && d <= 60 ? h('small', { text: c.source === 'live' ? t('stop.liveIn', { when: d <= 0 ? t('time.now') : t('time.in', { time: whole(mins(d)) }) }) : d <= 0 ? t('time.now') : t('time.in', { time: whole(mins(d)) }) }) : null);
-      }), list.length > 3 && !s.line ? h('span', { class: 'sl-last', text: t('stop.last1', { time: clockNow(list[list.length - 1].dep) }) }) : null);
+      }), list.length > 3 && !s.line ? h('span', { class: 'sl-last', text: t('stop.last1', { time: clockNow(list[list.length - 1].dep) }) }) : list.length <= 3 ? h('span', { class: 'sl-last', text: t(isToday ? 'stop.lastToday' : 'stop.lastDay') }) : null);
     }
     var lines = stopLines(s), usual = false;
     if (!lines.length && s.line) { s.line = null; lines = stopLines(s); }        // that line ends here; others may start
@@ -2843,7 +2872,7 @@
   function riding(x, own, idle) {
     var s = x.s, R = x.R, now = Date.now(), stop = net.stops[x.leg.alight], name = stopName(x.leg.alight), fast = me.speed >= BUS_SPEED, slow = me.speed < STOP_SPEED;
     if (s.tap && stillAt(x.leg, busById(S.ride[x.key])) && now - s.tap > 20000) {
-      S.me[x.key] = { no: now }; delete S.ride[x.key];
+      S.me[x.key] = { no: now }; delete S.ride[x.key]; missedAgain();
       toast(t('ride.stillAt', { stop: stopName(x.leg.board) }), 7000);
       return;
     }
@@ -3033,11 +3062,12 @@
     if (!me.fix || lost) return h('div', { class: 'me-card' }, icon('my_location'), h('span', { text: t('me.finding') }));
     var past = pastCard(j), next = at ? at.next : started ? null : firstBus(j), text;
     if (past) return past;
+    if (j.done && arrived(j)) return null;                           // the heading says it
     if (next) {
       dist = MP.estimateWalk(me.fix, net.stops[next.board]);
       text = dist <= near ? t('me.atStop', { stop: stopName(next.board) }) : t('me.toStop', { dist: fmtDist(dist), stop: stopName(next.board) });
     } else {
-      dist = MP.estimateWalk(me.fix, S.result.to);
+      dist = MP.estimateWalk(me.fix, S.result.to) + (S.result.to.via ? S.result.to.via.walk || 0 : 0);
       text = dist <= near ? t('me.arrived', { place: pointName(S.result.to) }) : t('me.toDest', { dist: fmtDist(dist), place: pointName(S.result.to) });
     }
     return h('div', { class: 'me-card' }, icon('my_location'), h('span', { text: text }),
@@ -3465,6 +3495,9 @@
   setSheet('peek');
   pollLive();
   initGoogle().then(function () { if (live.buses) drawLive(live.buses); });
+
+  // Typed while the page was still loading: searched now.
+  ['from', 'to'].forEach(function (k) { var b = inputFor(k); if (document.activeElement === b && b.value.trim() && !S[k]) openSuggest(k); });
 
   // Exposed for the tests in NextHalt-tests and the browser console.
   window.MetroApp = { state: S, trips: TR, plan: runPlan, setPoint: setPoint, live: live, dirGeom: dirGeom, retime: updateLiveLines };

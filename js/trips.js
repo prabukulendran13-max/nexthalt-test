@@ -107,11 +107,13 @@
       return w ? w.m : MP.estimateWalk(p, s) + (p.via ? p.via.walk || 0 : 0);
     }
     function ends(p, back, tuk) {
-      var out = [];
+      // A built-in place is known by its nearest stop and the walk from there (up to 1.1 km, to the zoo): that walk always counts.
+      var out = [], more = p.via ? p.via.walk || 0 : 0, most = more ? Math.max(WALK, more + 300) : WALK;
       D.stops.forEach(function (s) {
-        if (MP.haversine(p, s) > WALK) return;
-        var m = MP.haversine(p, s) <= 50 ? 0 : walkTo(p, s, back);        // within 50 m you're at it
-        if (m <= WALK) out.push({ id: s.id, m: m });
+        var d = MP.haversine(p, s);
+        if (d > WALK) return;
+        var m = d <= 50 ? more : walkTo(p, s, back);        // within 50 m you're at it
+        if (m <= most) out.push({ id: s.id, m: m });
       });
       if (!tuk) return out;
       // By tuk: the nearest stop on each line, when it's too far to walk to.
@@ -165,7 +167,7 @@
       var R = find(from, to, w, 'bus', when), bus = E.choose(R, 4, quick), T = quick && bus.length ? null : find(from, to, w, 'tuk', when);
       // A tuk trip is shown if it beats every trip without one, or there is none.
       var tuk = T ? E.choose(T, 1, true).filter(function (t) { return !bus.length || (t.cost < bus[0].cost && (T.q.by == null || t.leave >= bus[0].leave + 10)); }) : [];      // to be there by a time, a tuk is for leaving later
-      var d = MP.haversine(from, to), g = d <= WALK ? GR.walkNow(from, to, 'walk') : null, all = d <= STROLL ? g ? g.m : MP.estimateWalk(from, to) : null;
+      var d = MP.haversine(from, to), g = d <= WALK ? GR.walkNow(from, to, 'walk') : null, all = d <= STROLL ? g ? g.m : MP.estimateWalk(from, to) + (from.via ? from.via.walk || 0 : 0) + (to.via ? to.via.walk || 0 : 0) : null;
       // A trip that walks about as far as walking all the way is no help.
       // Nor is any bus when you can walk it in five minutes.
       function helps(t) { return all == null || (all > 400 && t.walkM < all * 0.8); }
@@ -179,7 +181,7 @@
     /* ---------- a trip as the screen shows it ----------
      * Minutes are rounded once, here, always down until the last arrival, so that every connection works in the minutes shown
      * and the sums add up. was: the same trip as last shown, so that a warning doesn't come and go. */
-    function place(p) { return { lat: p.lat, lng: p.lng, name: p.name }; }
+    function place(p) { return { lat: p.lat, lng: p.lng, name: p.name, via: p.via ? true : undefined }; }
     function pole(id) { var s = net.stops[id]; return { lat: s.lat, lng: s.lng, name: s.name, stopId: id }; }
     function busLegs(legs) { return legs.filter(function (l) { return l.type === 'bus'; }); }
     // Two different worries: that you'll miss a bus (time is short), and that it won't run at all (it should have been seen by now).
@@ -238,8 +240,12 @@
       var st = t.start, doubt = null, held = was && was.doubt && sameBuses(0);
       // On your way or at the stop, one warning still counts: its time has come and nobody has seen it.
       var due = setOff != null && buses[0].due != null && buses[0].due < now && st && unseen(st, t, held && was.doubt.unseen);
-      if (st && (setOff == null || due) && (unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
-        doubt = { unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null };
+      // At the stop, and the bus is due this moment: it may just have gone. What to take then is worth knowing, even if it gets you there as soon.
+      var here = x.access && !(x.access.min != null ? x.access.min : x.access.m), just = !!(st && here && x.call.b.live && st.p >= 0.5);
+      if (st && (setOff == null || due || just) && (just || unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
+        // What to take then: the best way from here without this bus, from this stop or another.
+        var alt = just ? R.trips.filter(function (y) { return y.call.b !== x.call.b && !y.rush; })[0] : null;
+        doubt = { just: just ? { route: alt ? net.lines[alt.call.b.key].route : null, dep: alt ? Math.floor(alt.call.t) : null, stop: alt && alt.access && alt.access.id !== x.access.id ? alt.access.id : null, arrive: alt ? Math.round(end(alt)) : null } : null, unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null };
       }
       return { kind: kind, sig: t.sig, trip: t, shape: t.shape, from: from, to: to, legs: legs, direct: false, transfers: buses.length - 1, routes: buses.map(function (l) { return l.routeId; }),
         leave: leave, leaveAt: setOff != null && was ? was.leaveAt : t.leave, arrive: at, mins: at - leave, dep: buses[0].dep, first: buses[0].bus, source: buses[0].source, fare: t.fare, tukFare: t.tukFare, tukM: t.tukM,
@@ -332,7 +338,7 @@
             else if (!(from.via && !l.from) && !(to.via && !l.to)) walk(l.from ? pole(l.from) : from, l.to ? pole(l.to) : to, l.type);
           });
         });
-        if (s.walk != null && s.walk <= WALK) walk(from, to, 'walk');
+        if (s.walk != null && s.walk <= WALK && !from.via && !to.via) walk(from, to, 'walk');
         return out;
       }
       function wait() { return Promise.race([Promise.all(jobs), sleep(Math.max(200, stop - Date.now()))]); }
@@ -458,15 +464,22 @@
       function beats(o) { return best.sig !== o.sig && o.trip.cost - best.cost >= 5 && o.arrive - end(best) >= 5; }
       if (!o) {
         var low = Math.min.apply(null, shown.map(function (y) { return y.trip.cost; }));
-        res.stale = beats(shown[0]) || shown[0].trip.cost - low >= 5;
+        // Its first way missed: other ways, or a tuk, may be worth showing now that weren't before.
+        res.stale = beats(shown[0]) || shown[0].trip.cost - low >= 5 || !!(shown[0].moved && res.now - shown[0].moved.at < 1);
       } else if (o.kind === 'bus' && !o.gone && !o.overdue && o.riding == null && o.waiting == null && !o.pick) {
         if (o.came == null) o.came = o.arrive;
-        if ((o.moved || o.arrive - o.came >= 8) && beats(o)) o.offer = Object.assign(view(R, best, res.from, res.to, 'bus'), { x: best, R: R });
+        if (!o.moved && o.arrive - o.came < 8) return;
+        if (beats(o)) o.offer = Object.assign(view(R, best, res.from, res.to, 'bus'), { x: best, R: R });
+        // No bus does better, but one with a tuk for part of the way gets you there a quarter of an hour sooner.
+        else {
+          var T = S('tuk'), t = T.trips[0];
+          if (t && t.cost < o.trip.cost && o.arrive - end(t) >= 15) o.offer = Object.assign(view(T, t, res.from, res.to, 'tuk'), { x: t, R: T });
+        }
       }
     }
     // Take it: it becomes the open trip.
     function swap(res, o) {
-      var f = o.offer, d = dress(f.R, f.x, E.again(f.R, f.shape), res.from, res.to, 'bus');
+      var f = o.offer, d = dress(f.R, f.x, E.again(f.R, f.shape), res.from, res.to, f.kind);
       res.all[o.id] = Object.assign(d, { id: o.id, opened: true, known: o.known, why: [], kinds: [], came: d.arrive });
       return res.all[o.id];
     }

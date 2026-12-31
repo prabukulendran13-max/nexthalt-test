@@ -19,7 +19,20 @@
   <!-- Visitor counts and app actions (Umami: no cookies, nothing that identifies a person). Only counted on
        the live site, so local tests don't add to it; add the final web address here when the site moves. -->
   <script defer src="https://cloud.umami.is/script.js" data-website-id="00e4a288-ebc8-463e-aa2b-94426d8d7b85" data-domains="nexthalt.veriteresearch.org,veriteit.github.io"></script>
-  <link rel="stylesheet" href="styles.css?v=20261231082902">
+  <link rel="stylesheet" href="styles.css?v=20261231085631">
+  <script>
+    // The icons are a font. Until it's there they stay invisible (their names would show as words); should it never come, app.js uses plain characters.
+    (function () {
+      var page = document.documentElement, done = false;
+      function use(what) { if (done) return; done = true; page.classList.add(what); if (what === 'noicons' && window.plainIcons) window.plainIcons(); }
+      function ask(left) {
+        function again() { if (left) setTimeout(ask, 1500, left - 1); else use('noicons'); }
+        document.fonts.load("24px 'Material Symbols Outlined'", 'menu').then(function (got) { if (got.length) use('icons'); else again(); }, again);
+      }
+      if (!document.fonts || !document.fonts.load) { use('icons'); return; }
+      ask(4); setTimeout(use, 12000, 'noicons');
+    })();
+  </script>
 </head>
 <body>
   <div id="app">
@@ -113,7 +126,11 @@
 
       <section id="sheet" aria-label="Results" data-i18n-aria="sheet.label">
         <div id="sheet-handle" class="sheet-handle" role="button" tabindex="0" aria-label="Expand or collapse results" data-i18n-aria="sheet.handle"><span></span></div>
-        <div id="sheet-body"></div>
+        <div id="sheet-body"><p class="boot" role="status"><i></i><span id="boot">Loading…</span></p></div>
+        <script>
+          // app.js clears this away. In the language chosen last time.
+          try { document.getElementById('boot').textContent = { si: 'පූරණය වෙමින්…', ta: 'ஏற்றப்படுகிறது…' }[localStorage.getItem('metroRoutes.lang')] || 'Loading…'; } catch (e) {}
+        </script>
       </section>
     </aside>
 
@@ -203,19 +220,19 @@
       setTimeout(say, 15000);
     })();
   </script>
-  <script src="config.js?v=20261231082902"></script>
-  <script src="js/i18n.js?v=20261231082902"></script>
-  <script src="js/data.js?v=20261231082902"></script>
-  <script src="js/tables.js?v=20261231082902"></script>
-  <script src="js/geo.js?v=20261231082902"></script>
-  <script src="js/account.js?v=20261231082902"></script>
-  <script src="js/livefeed.js?v=20261231082902"></script>
-  <script src="js/groutes.js?v=20261231082902"></script>
-  <script src="js/timetable.js?v=20261231082902"></script>
-  <script src="js/predict.js?v=20261231082902"></script>
-  <script src="js/engine.js?v=20261231082902"></script>
-  <script src="js/board.js?v=20261231082902"></script>
-  <script src="js/trips.js?v=20261231082902"></script>
-  <script src="js/app.js?v=20261231082902"></script>
+  <script src="config.js?v=20261231085631"></script>
+  <script src="js/i18n.js?v=20261231085631"></script>
+  <script src="js/data.js?v=20261231085631"></script>
+  <script src="js/tables.js?v=20261231085631"></script>
+  <script src="js/geo.js?v=20261231085631"></script>
+  <script src="js/account.js?v=20261231085631"></script>
+  <script src="js/livefeed.js?v=20261231085631"></script>
+  <script src="js/groutes.js?v=20261231085631"></script>
+  <script src="js/timetable.js?v=20261231085631"></script>
+  <script src="js/predict.js?v=20261231085631"></script>
+  <script src="js/engine.js?v=20261231085631"></script>
+  <script src="js/board.js?v=20261231085631"></script>
+  <script src="js/trips.js?v=20261231085631"></script>
+  <script src="js/app.js?v=20261231085631"></script>
 </body>
 </html>

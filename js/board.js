@@ -12,6 +12,7 @@
   'use strict';
   var MIN = 60000, END = 120;            // this close to the last stop, a bus is there
   var TOP = 10;                          // the most minutes early we'd ask anyone to be
+  var JUST = 0.25;                       // minutes: a bus due within this may have just gone
   var FINAL = 0.2;                       // chance that a line's last departure of the day isn't run (30 Dec 2026: 4 of 16 weren't, of the others 1 in 12)
   // Chance a departure isn't run when no bus has been put on it yet, by its minute of the day: of 1,564 on settled days this many never got one.
   function unset(min) { return min < 1020 ? 0.03 : min < 1110 ? 0.1 : min < 1200 ? 0.32 : 0.48; }
@@ -109,6 +110,9 @@
       if (first) sd = (bus.live ? wide(bus.timed ? r.live.early : r.usual.early, ahead) : wide(bus.timed ? r.notLeftLive.early : r.notLeftUsual.early, bus.t[i] - bus.t[0])) / 1.2816;
       else sd = wide(bus.live ? N.miss.going : N.miss.notLeft, bus.live ? Math.max(1, ahead) : Math.max(1, Math.min(45, ahead))) * (bus.timed ? 1 : N.miss.usual);
       if (bus.how === 'timetable') sd *= 1.2;             // no live buses at all: about that much wider
+      // Due this very moment: it stays that until it's seen beyond the stop, and by then it has usually gone (57 to 59% of 2,090 times on 30-31 Dec 2026;
+      // of those due in a quarter to half a minute, 1 in 60; further off, none).
+      if (first && bus.live && ahead < JUST) return Math.max(0.58, root.Engine.above(slack / Math.max(0.4, sd)));
       return root.Engine.above(slack / Math.max(0.4, sd));
     }
     // How early to be at your first stop so as never to miss the bus: earlier the further away it still is. Of the buses that really

@@ -14,6 +14,15 @@
   var D = {};
 
   D.en = {
+    "go.quickerTuk": "Quicker with a tuk for part of the way: arrive {time}, {fare}",
+    "warn.nowOther": "If it has: {route} from {stop}, arrive {arrive}.",
+    "warn.nowLostDay": "If it has, no other bus gets you there that day.",
+    "warn.nowLost": "If it has, no other bus gets you there today.",
+    "warn.nowNext": "If it has: {route} at {time}, arrive {arrive}.",
+    "warn.now": "Due right now, so it may have just gone.",
+    "stop.lastDay": "last bus that day",
+    "stop.lastToday": "last bus today",
+    "sug.offline": "Couldn't search for places: no signal. Trying again…",
     "live.dueNow": "Live: due now, {stops} away",
     "undo": "Undo",
     "trip.stopped": "Stopped. You won't be told when to get off.",
@@ -158,7 +167,7 @@
     "dead.tukAt": "No buses for this trip after {time} without a tuk.",
     "dead.tukBy": "Without a tuk, no bus gets you there by {time}.",
     "dep.all": "Show the whole day ({n} more)",
-    "live.setsOff": "leaves {stop} at {time}",
+    "live.setsOff": "starts at {stop} at {time}, here about {here}",
     "stop.times": "Bus times",
     "stop.none": "No buses this day.",
     "stop.noneLeft": "No more buses today.",
@@ -435,6 +444,15 @@
   };
 
   D.si = {
+    "go.quickerTuk": "කොටසක් ටුක් රථයෙන් ගියොත් ඉක්මන්: ළඟා වන්නේ {time} ට, {fare}",
+    "warn.nowOther": "එසේ නම්: {stop} සිට {route}, ළඟා වන්නේ {arrive} ට.",
+    "warn.nowLostDay": "එසේ නම්, එදින වෙනත් බසයකින් එහි යා නොහැක.",
+    "warn.nowLost": "එසේ නම්, අද වෙනත් බසයකින් එහි යා නොහැක.",
+    "warn.nowNext": "එසේ නම්: {time} ට {route}, ළඟා වන්නේ {arrive} ට.",
+    "warn.now": "දැන්ම පැමිණිය යුතුයි, එබැවින් එය මේ දැන් ගොස් තිබිය හැක.",
+    "stop.lastDay": "එදින අවසන් බසය",
+    "stop.lastToday": "අද අවසන් බසය",
+    "sug.offline": "ස්ථාන සෙවිය නොහැකි විය: සංඥාව නැත. නැවත උත්සාහ කරමින්…",
     "live.dueNow": "සජීවී: දැන් පැමිණිය යුතුයි, තව {stops}",
     "undo": "අහෝසි කරන්න",
     "trip.stopped": "නැවැත්තුවා. බැසිය යුතු විට ඔබට නොකියනු ඇත.",
@@ -579,7 +597,7 @@
     "dead.tukAt": "ත්‍රීරෝදයක් නොමැතිව {time} ට පසු මෙම ගමනට බස් නැත.",
     "dead.tukBy": "ත්‍රීරෝදයක් නොමැතිව {time} වන විට ළඟා විය හැකි බසයක් නැත.",
     "dep.all": "මුළු දිනයම පෙන්වන්න (තව {n})",
-    "live.setsOff": "{stop} වෙතින් {time} ට පිටත් වේ",
+    "live.setsOff": "{stop} වෙතින් {time} ට පිටත් වී මෙහි එන්නේ {here} ට පමණ",
     "stop.times": "බස් වේලාවන්",
     "stop.none": "මෙම දිනයේ බස් නැත.",
     "stop.noneLeft": "අද තවත් බස් නැත.",
@@ -865,6 +883,15 @@
   };
 
   D.ta = {
+    "go.quickerTuk": "சிறிது தூரம் ஆட்டோவில் சென்றால் விரைவானது: {time}க்குச் சேரும், {fare}",
+    "warn.nowOther": "அப்படியானால்: {stop} இலிருந்து {route}, {arrive}க்குச் சேரும்.",
+    "warn.nowLostDay": "அப்படியானால், அன்று வேறு எந்தப் பேருந்தும் அங்கு செல்லாது.",
+    "warn.nowLost": "அப்படியானால், இன்று வேறு எந்தப் பேருந்தும் அங்கு செல்லாது.",
+    "warn.nowNext": "அப்படியானால்: {time}க்கு {route}, {arrive}க்குச் சேரும்.",
+    "warn.now": "இப்போதே வர வேண்டும், எனவே இப்போதுதான் சென்றிருக்கலாம்.",
+    "stop.lastDay": "அன்றைய கடைசிப் பேருந்து",
+    "stop.lastToday": "இன்றைய கடைசிப் பேருந்து",
+    "sug.offline": "இடங்களைத் தேட முடியவில்லை: சிக்னல் இல்லை. மீண்டும் முயல்கிறோம்…",
     "live.dueNow": "நேரலை: இப்போது வர வேண்டும், {stops} தொலைவில்",
     "undo": "செயல்தவிர்",
     "trip.stopped": "நிறுத்தப்பட்டது. எப்போது இறங்குவது என்று சொல்லப்படாது.",
@@ -1009,7 +1036,7 @@
     "dead.tukAt": "ஆட்டோ இல்லாமல் {time}க்குப் பிறகு இந்தப் பயணத்திற்குப் பேருந்துகள் இல்லை.",
     "dead.tukBy": "ஆட்டோ இல்லாமல் {time}க்குள் உங்களை அங்கு சேர்க்கும் பேருந்து இல்லை.",
     "dep.all": "முழு நாளையும் காட்டு (மேலும் {n})",
-    "live.setsOff": "{stop} இலிருந்து {time}க்குப் புறப்படும்",
+    "live.setsOff": "{stop} இலிருந்து {time}க்குப் புறப்பட்டு, இங்கு சுமார் {here}",
     "stop.times": "பேருந்து நேரங்கள்",
     "stop.none": "இந்த நாளில் பேருந்துகள் இல்லை.",
     "stop.noneLeft": "இன்று வேறு பேருந்துகள் இல்லை.",

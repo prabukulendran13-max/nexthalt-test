@@ -109,14 +109,16 @@
     return out;
   }
   function toDoc(r) {
-    return { from: cleanPoint(r.from), to: cleanPoint(r.to), routes: (r.routes || []).slice(0, 8), savedAt: Number(r.savedAt) || Date.now() };
+    var d = { from: cleanPoint(r.from), to: cleanPoint(r.to), routes: (r.routes || []).slice(0, 8), savedAt: Number(r.savedAt) || Date.now() };
+    if (r.when && isFinite(r.when.day) && isFinite(r.when.min)) d.when = { day: r.when.day, min: r.when.min, by: !!r.when.by };       // for a day and time chosen, until they've gone by
+    return d;
   }
   function savedId(from, to) {
     var id = routeId(from, to);
     return state.routes.some(function (r) { return r.id === id; }) ? id : null;
   }
-  function save(from, to, routes) {
-    var r = Object.assign({ id: routeId(from, to) }, toDoc({ from: from, to: to, routes: routes, savedAt: Date.now() }));
+  function save(from, to, routes, when) {
+    var r = Object.assign({ id: routeId(from, to) }, toDoc({ from: from, to: to, routes: routes, when: when, savedAt: Date.now() }));
     if (state.user) return routesCol().doc(r.id).set(toDoc(r));
     var list = readLocal().filter(function (x) { return x.id !== r.id; });
     list.unshift(r);
