@@ -2610,12 +2610,27 @@
     return out;
   }
 
+  // Which way the road goes at a place along it (degrees), and how far apart two ways are.
+  function wayOf(g, x) {
+    var n = 0;
+    while (n < g.cum.length - 2 && g.cum[n + 1] < x) n++;
+    var a = n, b = n + 1;
+    while (a > 0 && x - g.cum[a] < 12) a--;
+    while (b < g.pts.length - 1 && g.cum[b] - x < 12) b++;
+    var p = g.pts[a], q = g.pts[b];
+    return (Math.atan2((q.lng - p.lng) * Math.cos(p.lat * Math.PI / 180), q.lat - p.lat) * 180 / Math.PI + 360) % 360;
+  }
+  function turnOf(a, b) { return Math.abs((a - b + 540) % 360 - 180); }
+
   // Which of those places the bus is at: the one that needs the least movement forward from
   // where it was last seen (at most 60 km/h). Unsettled (seen once, or parked on such a stretch):
   // the place nearer the end of the route, so a "leave by" time errs early, not late.
   // back = how far it went backwards since last seen, on the kindest reading of both positions.
-  function pickAlong(g, cands, prev, ts) {
+  function pickAlong(g, cands, prev, ts, faces) {
     var pick = cands.length === 1 ? cands[0] : null;
+    // The way it faces tells going from coming back at once (48 of 48 on 31 Dec 2026), also when it has only just come into sight.
+    var fit = pick || faces == null ? [] : cands.filter(function (c) { return turnOf(faces, wayOf(g, c.along)) <= 70; });
+    if (fit.length === 1) pick = fit[0];
     var prevCands = !prev ? [] : prev.unsure ? alongCands(g, prev) : [prev];
     if (!pick && prev) {
       var reach = Math.max(0, ts - prev.t) / 60000 * 1000 + 100, pairs = [];
@@ -2651,7 +2666,7 @@
       b.dir = d; b.along = prev.along; b.ahead = prev.ahead; b.off = prev.off; b.wrongWay = prev.wrongWay; b.atStart = !!prev.atStart; b.leaving = !!prev.leaving;
       return;
     }
-    var pr = pickAlong(g, alongCands(g, b), prev, b.timestamp);
+    var pr = pickAlong(g, alongCands(g, b), prev, b.timestamp, b.heading);
     b.dir = d; b.along = pr.along; b.ahead = pr.ahead; b.off = pr.off;
     b.atStart = waitingAt(b, net.stops[d.route.dirs[d.key].stops[0]]); b.leaving = !b.atStart && !!live.wait[b.bus_id];
     // Lanka Metro sometimes gives a bus its next trip's direction before it reaches the end of
@@ -2659,6 +2674,8 @@
     // backwards is left out of all times until it moves forward again.
     var sure = b.off <= 60 || b.atStart;
     b.wrongWay = !b.atStart && !!prev && (sure ? pr.back > 150 || (prev.wrongWay && pr.back > -30) : prev.wrongWay);
+    // The way it faces says it sooner, and says when it's over.
+    if (b.heading != null && sure && !b.atStart) { var turned = turnOf(b.heading, wayOf(g, b.along)); if (turned > 120) b.wrongWay = true; else if (turned <= 70) b.wrongWay = false; }
     if (!sure && prev && pr.back > 0) { b.along = prev.along; live.hist[b.bus_id] = h; return; }             // beside it, and nothing learnt about how far along
     h = h.filter(function (x) { return x.along <= b.along + 50; });
     h.push({ t: b.timestamp, along: b.along, ahead: b.ahead, off: b.off, lat: b.lat, lng: b.lng, dir: b.direction_id, unsure: !!pr.unsure, wrongWay: b.wrongWay, atStart: b.atStart, leaving: b.leaving });

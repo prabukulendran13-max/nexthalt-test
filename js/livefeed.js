@@ -86,7 +86,7 @@
   function more(f) {
     var n = f[15];
     if (n > 1e6) n = null;                               // none confirmed yet: a negative number arrives as a very large one
-    return { state: ['', 'idle', 'waiting', 'running', 'disabled'][f[13] || 0] || '', slot: text(f[14]), confirmed: n == null ? null : n, next_stop: text(f[16]), dwelling: !!f[17], pattern: text(f[10]) };
+    return { state: ['', 'idle', 'waiting', 'running', 'disabled'][f[13] || 0] || '', slot: text(f[14]), confirmed: n == null ? null : n, next_stop: text(f[16]), dwelling: !!f[17], pattern: text(f[10]), heading: f[7] == null ? null : f[7] };      // heading: degrees, the way it faces (31 Dec 2026: within 25 of its road's way in 99 of 100 readings on the move)
   }
 
   function decode(bytes) {
