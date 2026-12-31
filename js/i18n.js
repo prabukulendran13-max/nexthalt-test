@@ -14,6 +14,9 @@
   var D = {};
 
   D.en = {
+    "bonus.step": "There may still be a {route} at {time}. Take it if there is: you'd arrive about {arrive}.",
+    "bonus.head": "Maybe {arrive}, if you catch an earlier {route} at {stop}",
+    "bonus.card": "Maybe {arrive}, if you catch an earlier {route}",
     "sug.line": "Stops and times of this bus",
     "stop.over": "No more buses today. These are tomorrow's times.",
     "opt.sooner": "One at {time} too",
@@ -460,6 +463,9 @@
   };
 
   D.si = {
+    "bonus.step": "{time} ට {route} බසයක් තවමත් තිබිය හැක. තිබුණොත් එහි නගින්න: ළඟා වන්නේ {arrive} පමණ.",
+    "bonus.head": "{stop} හිදී කලින් {route} බසයක් අල්ලාගත හොත් {arrive} විය හැක",
+    "bonus.card": "කලින් {route} බසයක් අල්ලාගත හොත් {arrive} විය හැක",
     "sug.line": "මෙම බසයේ නැවතුම් සහ වේලාවන්",
     "stop.over": "අද තවත් බස් නැත. මේ හෙට වේලාවන්ය.",
     "opt.sooner": "{time} ටත් එකක් ඇත",
@@ -915,6 +921,9 @@
   };
 
   D.ta = {
+    "bonus.step": "{time}க்கு ஒரு {route} இன்னும் இருக்கலாம். இருந்தால் அதில் ஏறுங்கள்: சுமார் {arrive}க்குச் சேர்வீர்கள்.",
+    "bonus.head": "{stop} இல் முந்தைய {route} கிடைத்தால் {arrive} ஆகலாம்",
+    "bonus.card": "முந்தைய {route} கிடைத்தால் {arrive} ஆகலாம்",
     "sug.line": "இந்தப் பேருந்தின் நிறுத்தங்களும் நேரங்களும்",
     "stop.over": "இன்று இனி பேருந்துகள் இல்லை. இவை நாளைய நேரங்கள்.",
     "opt.sooner": "{time}க்கும் ஒன்று உண்டு",

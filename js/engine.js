@@ -35,7 +35,8 @@
     tuk: 5,             // the bother of finding a tuk
     rupees: 8,          // Rs 8 = 1 minute
     speed: 80,          // metres walked a minute
-    risky: 0.4,         // a change more likely than this to be missed isn't planned on: the next bus is, if there is one
+    risky: 0.05,        // a change more likely than this to be missed isn't planned on: the next bus is, if there is one. (330 trips on the buses of
+                        // 30 Dec 2026: with 0.4, 12 changes in 100 were missed; with 0.05, 5, and people were there one minute later on average)
     stranded: 60,       // on top of a tuk the rest of the way when there's no bus left: at night, that's a bad place to be
     stay: 15,           // how much better another bus must be before a trip on the screen changes the one it shows
     maxRides: 4,
@@ -354,11 +355,11 @@
         else {
           var to = net.lines[L[n + 1].key].stops[L[n + 1].i], m = between(net, line.stops[s.j], to) || 0, ready = arr + m / w.speed;
           for (var k = 0, seen = 0; k < next.length && seen < w.look; k++) {
-            var c = next[k], slack = c.t - ready, held = !!stay && slack >= -2 && stay(n + 1, c.b);    // two minutes short is well within the error
+            var c = next[k], slack = c.t - ready, held = !!stay && slack >= -Math.max(2, 0.08 * (c.t - q.now)) && stay(n + 1, c.b);    // a little short is well within the error, the more so the further off
             if (slack < 0 && !held) continue;
             seen++;
             var p = chance(q, slack, c, false), y = c.ways[0];
-            if (held && p > 0.75) held = false;
+            if (held && p > (c.missed.last ? 0.75 : 0.35)) held = false;
             if (!held && (slack < 0 || (byTime(p, c.b) > w.risky && slack < 30 && !c.missed.last))) continue;
             var cost = w.change + walking(m / w.speed, w) + w.wait * slack + y.cost + lost(c, y, p), rank = cost - (held ? w.stay : 0);
             if (!off || rank < off.rank) off = { cost: cost, rank: rank, sig: y.sig, rides: y.rides, walk: { to: to, m: m }, call: c, way: y, slack: slack, p: p };
@@ -440,7 +441,7 @@
     { what: 'cheaper', of: money, felt: 50, w: { rupees: 4 }, when: function (t) { return money(t) > 150; },
       // The very same buses with a long walk more to save a few rupees: nobody's idea of cheaper.
       ok: function (t, top) { return buses(t) !== buses(top) || t.walkM <= top.walkM + 300; } },
-    { what: 'safer', of: risk, felt: 0.2, worth: 30, w: { late: 10, stranded: 200, risky: 0.12 }, when: function (t) { return risk(t) >= 0.2; },
+    { what: 'safer', of: risk, felt: 0.2, worth: 30, w: { late: 10, stranded: 200, risky: 0.03 }, when: function (t) { return risk(t) >= 0.2; },
       // Only if it gets you there well before the first trip would after a missed change: else the first is no gamble.
       ok: function (t, top, q) { return top.risks.some(function (r) { return r.p >= 0.2 && (r.last || r.arrive > (q && q.by != null ? q.by : t.arrive + 8)); }); } }
   ];

@@ -1783,7 +1783,8 @@
         h('span', { class: 'opt-r1' }, h('b', { text: times }), h('span', { text: mins(o.mins) })),
         h('span', { class: 'opt-r2' }, plates(o), o.direct ? null : h('span', { class: 'opt-fare', text: price(o) })),
         split ? h('span', { class: 'opt-r3', text: split }) : null,
-        note ? h('span', { class: 'opt-r3' + (note.warn ? ' warn' : '') }, note.warn ? icon('warning') : source(note.source), h('span', { text: note.text })) : null),
+        note ? h('span', { class: 'opt-r3' + (note.warn ? ' warn' : '') }, note.warn ? icon('warning') : source(note.source), h('span', { text: note.text })) : null,
+        o.bonus && !o.gone && o.arrive - o.bonus.arrive >= 8 ? h('span', { class: 'opt-r3', text: t('bonus.card', { arrive: clock(o.bonus.arrive), route: o.bonus.route }) }) : null),
       icon('chevron_right', 'go'));
   }
 
@@ -1888,6 +1889,7 @@
     return h('div', { class: 'trip-head' }, back, h('div', { class: 'th-main' },
       h('div', { class: 'th-r1' }, h('h2', { text: main }), !side ? null : S.result.when && !started ? h('button', { class: 'th-in th-day', type: 'button', 'aria-haspopup': 'dialog', onClick: openWhen }, side) : h('span', { class: 'th-in', text: side })),
       h('div', { class: 'th-r2' }, sum.map(function (x) { return h('span', { text: x }); })),
+      o.bonus && !o.gone && !o.done && sum.length ? h('div', { class: 'th-bonus', text: t('bonus.head', { arrive: clock(o.bonus.arrive), route: o.bonus.route, stop: stopName(o.bonus.stop) }) }) : null,
       o.doubt && !o.gone && o.riding == null && !o.done ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: o.doubt.just && o.doubt.just.x ? t('warn.now') : doubtText(o) })) : null,
       o.doubt && o.doubt.just && o.doubt.just.x && !o.gone && o.riding == null && !o.done ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { takeWay(o.doubt.just); } }, h('span', { text: ifGone(o.doubt.just) }), icon('chevron_right')) : null,
       o.last && !(o.doubt && (o.doubt.last || o.doubt.arrive != null)) && !o.gone && !started ? h('div', { class: 'th-warn' }, icon('warning'), t(dayKey('warn.last'))) : null,
@@ -2037,6 +2039,7 @@
       var last = !next, subs = past || leg.stopIds.length < 3 ? [] : [sub(t('step.after', { stop: stopName(leg.stopIds[leg.stopIds.length - 2]) }))];
       if (change) subs.push(h('div', { class: 'st-sub' }, stopName(onward.board) === stopName(leg.alight) ? t('step.changeNear', { dist: legDist(change) }) : t('step.changeWalk', { time: mins(change.mins), stop: stopName(onward.board), dist: legDist(change) }), ' ', mapsLink(change)));
       if (onward && !past) subs.push(tight(onward) ? tightBox(onward, !change) : sub(t(change ? 'step.wait' : 'step.waitSame', { time: mins(onward.wait) })));
+      if (onward && !past && o.bonus && o.bonus.n === bus + 1) subs.push(sub(t('bonus.step', { route: o.bonus.route, time: clock(o.bonus.dep), arrive: clock(o.bonus.arrive) }), 'bonus'));
       if (end) subs.push(h('div', { class: 'st-sub' }, t(end.type === 'tuk' ? 'step.endTuk' : 'step.endWalk', { time: mins(end.mins), place: pointName(o.to), dist: legDist(end), fare: t('fare.about', { fare: fmtFare(end.rupees) }) }), ' ', mapsLink(end)));
       step((last && o.to.station ? 'end' : 'off') + (past ? ' past' : ''), leg.color, when[idx].arr, t('step.off', { stop: stopName(leg.alight) }), subs);
       if (end) step('end', null, end.arr, pointName(o.to), viaNote(o.to));

@@ -261,6 +261,16 @@
         legs: [{ type: 'walk', from: place(from), to: place(to), m: m, mins: mins, dep: leave, arr: leave + mins }] };
     }
 
+    // An earlier bus at a change that may just work. It isn't planned on, as it could well have gone; but whoever catches it is there sooner.
+    function bonusOf(R, shape, x, on) {
+      if (!shape || shape.legs.length < 2) return null;
+      var y = E.again(Object.assign({}, R, { w: Object.assign({}, R.w, { risky: 0.6 }) }), shape, on).filter(function (a) { return a.call.b === x.call.b; })[0];
+      if (!y || end(y) > end(x) - 5) return null;
+      var a = busLegs(E.write(R, x).legs), b = busLegs(E.write(R, y).legs), n = 0;
+      while (n < b.length && a[n] && a[n].bus === b[n].bus) n++;
+      return n && b[n] ? { n: n, route: b[n].route, stop: b[n].board, dep: Math.floor(b[n].dep), arrive: Math.round(end(y)) } : null;
+    }
+    function ahead_(b, n) { return b ? Object.assign(b, { n: b.n + n }) : null; }          // counted from the first bus of the whole trip
     // The trip with its other departures: later ones worth waiting for (nothing leaving later gets there as soon), a safer one
     // before it if this one has a change you could miss, and whether anything later gets you there today at all.
     function dress(R, x, list, from, to, kind, was, setOff) {
@@ -289,6 +299,7 @@
         if (calm.length) o.safer = brief(calm[calm.length - 1]);
       }
       o.hurry = hurry ? Object.assign(brief(hurry), { rush: !!hurry.rush }) : null;
+      o.bonus = o.transfers ? bonusOf(R, o.shape, x) : null;
       // There by the time you gave, but not by much: a bus running late, as they do now and then, would make you late too.
       var z = x.way, left = R.q.by != null ? R.q.by - o.arrive : 99;
       while (z.off.way) z = z.off.way;
@@ -610,7 +621,7 @@
         w0.mins = Math.max(1, Math.round(here_ ? away * 1.3 / E.W.speed : walk)); w0.arr = Math.min(d.dep, (here_ ? Math.floor(w.now) : w0.dep) + w0.mins);
       }
       var still = o.first && same(d.first, o.first);
-      Object.assign(o, { safer: null, hurry: null }, d, keep);
+      Object.assign(o, { safer: null, hurry: null, bonus: null }, d, keep);
       o.there = there && told != null; o.told = still || o.there ? told : null;
       // Where another way would start from: where you are now.
       o.spot = away == null ? null : !reckon ? here || null : away ? null : pole(net.lines[whole.legs[0].key].stops[whole.legs[0].i]);
@@ -637,7 +648,7 @@
       if (!x) return;
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(busLegs(o.legs)[at.leg])) }), v = r.v;
       v.legs[0] = Object.assign({}, o.legs[r.at], { arr: v.legs[0].arr, dep: Math.min(o.legs[r.at].dep, Math.floor(w.now)), on: true, source: b.source, bus: v.legs[0].bus });
-      Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, done: false, gone: false, going: false, moved: null, last: false, later: [], safer: null, hurry: null, doubt: null, offer: null });
+      Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, done: false, gone: false, going: false, moved: null, last: false, later: [], safer: null, hurry: null, doubt: null, offer: null, bonus: ahead_(bonusOf(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, x, b.id), at.leg) });
       // A clearly better way on from this bus, if there is one now, and no more of a gamble. Offered, never imposed.
       if (best && best.sig !== x.sig && x.cost - best.cost >= 5 && end(x) - end(best) >= 5 && worst(E.write(R, best)) <= Math.max(CALM, worst(E.write(R, x)))) o.offer = view(R, best, o.from, o.to, o.kind);
     }
@@ -661,10 +672,13 @@
       var was = w.filter(function (b) { return b.key === s.key && same(b, next.bus); })[0], coming = was && was.from <= s.i && was.t[s.i] != null;
       var moved = x ? o.waiting === at.leg && o.moved && w.now - o.moved.at <= 10 ? o.moved : null
         : next.dep == null || (list[0] && Math.abs(list[0].call.t - next.dep) < 5) ? null : { why: coming ? 'late' : next.dep > w.now + 1 ? 'off' : w.blind ? 'past' : 'gone', route: next.routeId, dep: next.dep, bus: next.bus, at: w.now };
+      // The bus planned on was one to count on; standing here now, an earlier one that still comes is better.
+      var early = x && list.filter(function (a) { return !a.rush && a.call.t < x.call.t - 0.5 && end(a) <= end(x) + 1; })[0];
+      if (early) x = early;
       x = x || list[0];
       if (!x) { if (!o.gone) o.moved = moved; o.gone = true; o.doubt = null; return; }
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(next)) });
-      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: r.v.doubt && (here.min || r.v.doubt.unseen) ? r.v.doubt : null });
+      Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: r.v.doubt && (here.min || r.v.doubt.unseen) ? r.v.doubt : null, bonus: ahead_(bonusOf(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, x), at.leg) });
     }
 
     // Take the better way on: the trip becomes that one from this bus.

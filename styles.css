@@ -887,3 +887,5 @@ body, .st-time, .th-r2, .th-later, .st-others, .more-ways, .menu-item, .menu-lan
 .hour-grid button { font-size: 15px; padding: 0 1px; }
 .me-card > .chip-btn { flex: 1 0 100%; justify-content: center; white-space: normal; }
 @media (max-width: 760px) { #toast { bottom: 88px; } }      /* above the bar at the bottom, never off the top of the screen */
+.th-bonus { margin-top: 4px; font-size: 14px; line-height: 1.45; color: var(--slate); }
+.st-sub.bonus { margin-top: 4px; }
