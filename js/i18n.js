@@ -14,6 +14,11 @@
   var D = {};
 
   D.en = {
+    "live.dueNow": "Live: due now, {stops} away",
+    "undo": "Undo",
+    "trip.stopped": "Stopped. You won't be told when to get off.",
+    "ride.stillAt": "You're still at {stop} and that bus isn't, so this keeps looking for your next one.",
+    "go.quicker": "Quicker now: {route} from {stop}, arrive {time}",
     "trip.backSure": "Last way back you can count on: leave by {time}.",
     "go.strayed": "You've left this route",
     "ride.offNext": "Get off at the next stop",
@@ -217,7 +222,7 @@
     "go.later": "Later: {leave} → {arrive}",
     "go.laterStop": "Later: {leave} → {arrive}",
     "go.back": "Back to the first choice",
-    "go.onIt": "I'm on it",
+    "go.onIt": "I'm on that bus",
     "go.next": "Next: {route} from {stop}",
     "go.arrived": "You're nearly at {place}",
     "go.offer": "Quicker now: get off at {stop}, take {routes}, arrive {time}",
@@ -430,6 +435,11 @@
   };
 
   D.si = {
+    "live.dueNow": "සජීවී: දැන් පැමිණිය යුතුයි, තව {stops}",
+    "undo": "අහෝසි කරන්න",
+    "trip.stopped": "නැවැත්තුවා. බැසිය යුතු විට ඔබට නොකියනු ඇත.",
+    "ride.stillAt": "ඔබ තවමත් {stop} හි සිටින අතර එම බසය එහි නැත. ඔබේ ඊළඟ බසය දිගටම සොයමු.",
+    "go.quicker": "දැන් ඉක්මන්: {stop} සිට {route}, ළඟා වන්නේ {time} ට",
     "trip.backSure": "විශ්වාස කළ හැකි අවසන් ආපසු ගමන: {time} ට පෙර පිටත් වන්න.",
     "go.strayed": "ඔබ මෙම මාර්ගයෙන් ඉවත් වී ඇත",
     "ride.offNext": "ඊළඟ නැවතුමෙන් බසින්න",
@@ -633,7 +643,7 @@
     "go.later": "පසුව: {leave} → {arrive}",
     "go.laterStop": "පසුව: {leave} → {arrive}",
     "go.back": "මුල් තේරීමට ආපසු",
-    "go.onIt": "මම එහි සිටිමි",
+    "go.onIt": "මම ඒ බසයේ සිටිමි",
     "go.next": "ඊළඟට: {stop} වෙතින් {route}",
     "go.arrived": "ඔබ {place} වෙත ළඟා වෙමින් සිටී",
     "go.offer": "දැන් වඩා ඉක්මන්: {stop} හිදී බැස {routes} ගන්න, ළඟා වන්නේ {time} ට",
@@ -851,10 +861,15 @@
     "route.CM06": "කොල්ලුපිටිය වටරවුම් මාර්ගය",
     "route.CM08": "කහතුඩුව – පිටකොටුව",
     "route.CM09": "බියගම – රත්මලාන දුම්රිය ස්ථානය",
-    "route.SPR1": "කඩවත – මීගමුව (Christmas Express)"
+    "route.SPR1": "කඩවත – මීගමුව (නත්තල් සීඝ්‍රගාමී)"
   };
 
   D.ta = {
+    "live.dueNow": "நேரலை: இப்போது வர வேண்டும், {stops} தொலைவில்",
+    "undo": "செயல்தவிர்",
+    "trip.stopped": "நிறுத்தப்பட்டது. எப்போது இறங்குவது என்று சொல்லப்படாது.",
+    "ride.stillAt": "நீங்கள் இன்னும் {stop} இல் இருக்கிறீர்கள், அந்தப் பேருந்து அங்கு இல்லை. உங்கள் அடுத்த பேருந்தைத் தொடர்ந்து தேடுகிறோம்.",
+    "go.quicker": "இப்போது விரைவானது: {stop} இலிருந்து {route}, {time}க்குச் சேரும்",
     "trip.backSure": "நம்பக்கூடிய கடைசித் திரும்பும் வழி: {time}க்குள் புறப்படுங்கள்.",
     "go.strayed": "நீங்கள் இந்த வழித்தடத்தை விட்டு விலகிவிட்டீர்கள்",
     "ride.offNext": "அடுத்த நிறுத்தத்தில் இறங்குங்கள்",
@@ -1058,7 +1073,7 @@
     "go.later": "பிறகு: {leave} → {arrive}",
     "go.laterStop": "பிறகு: {leave} → {arrive}",
     "go.back": "முதல் தேர்வுக்குத் திரும்பு",
-    "go.onIt": "நான் அதில் இருக்கிறேன்",
+    "go.onIt": "அந்தப் பேருந்தில் இருக்கிறேன்",
     "go.next": "அடுத்து: {stop} இலிருந்து {route}",
     "go.arrived": "நீங்கள் {place} ஐ நெருங்கிவிட்டீர்கள்",
     "go.offer": "இப்போது விரைவானது: {stop} இல் இறங்கி {routes} இல் ஏறுங்கள், {time} க்குச் சேர்வீர்கள்",
@@ -1276,7 +1291,7 @@
     "route.CM06": "கொள்ளுப்பிட்டி சுற்று வழி",
     "route.CM08": "கஹதுடுவ – புறக்கோட்டை",
     "route.CM09": "பியகம – இரத்மலானை ரயில் நிலையம்",
-    "route.SPR1": "கடவத்தை – நீர்கொழும்பு (Christmas Express)"
+    "route.SPR1": "கடவத்தை – நீர்கொழும்பு (கிறிஸ்துமஸ் விரைவு)"
   };
 
   var lang = (function () {

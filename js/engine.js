@@ -26,6 +26,7 @@
                         // trips would ride on past the change and come back to wait less for the same bus
     walk: 2,
     home: 0.8,          // waiting before you set off, wherever you are: whoever asks now wants to go about now
+    near: 3,            // within this many minutes' walk of the stop that changes: see setOff()
     before: 0.5,        // each minute early when you have to be there by a time: it's yours to spend, so less than travelling
     overdue: 8,         // each minute after the time you had to be there by (studies: 2 to 3.5; more here, as nobody should be late by our doing)
     change: 8,          // the bother of a change, besides its walk and wait
@@ -295,12 +296,21 @@
   function setOff(R, a, c, y) {
     var w = R.w, min = endMin(a, w), spare = c.t - R.q.now - min, best = null, by = R.q.by, left = by != null ? by - arrival(y, w) : 0;
     if (spare < 0 || left < 0) return null;
+    // At the stop there's no cheaper place to wait, and nothing to lose by trying for the bus that's due: missing it then costs what waiting for the next
+    // one would, not more. So the next bus never ranks behind the one after it.
+    var near = by == null && w.near ? Math.max(0, 1 - min / w.near) : 0, home = w.home + near * Math.max(0, w.wait - w.home), after = c.missed.cost;
+    if (near) {
+      var list = R.every[a.id] || [], rate = w.late - near * Math.max(0, w.late - home), n = 0;
+      after = R.home(a.id);
+      while (n < list.length && list[n].t > c.t) n++;            // latest first: the buses after this one
+      for (var seen = 0; --n >= 0 && seen < w.look; seen++) after = Math.min(after, rate * (list[n].t - c.t) + list[n].ways[0].cost);
+    }
     var odds = c.odds || (c.odds = []);                       // the chance of missing it, by minutes early: the same whichever way you go on
     if (c.safe == null) c.safe = R.q.safe ? Math.max(2, Math.ceil(2 * R.q.safe(c.b, c.i, c.t - R.q.now))) : 2;
     for (var k = c.safe, m = 0; k <= Math.max(20, c.safe) && m >= (k === c.safe ? 0 : (k - 1) / 2); k++) {      // from what's safe (at least a minute) to 10, by halves, or as much as there is
       m = Math.min(spare, k / 2);
       var p = m < k / 2 ? chance(R.q, m, c, true) : odds[k] != null ? odds[k] : (odds[k] = chance(R.q, m, c, true));
-      var cost = (by != null ? 0 : w.home * (spare - m)) + endCost(a, w) + w.early * m + y.cost + lost(c, y, p);
+      var cost = (by != null ? 0 : home * (spare - m)) + endCost(a, w) + w.early * m + y.cost + p * Math.max(0, after - y.cost);
       if (!best || cost < best.cost) best = { cost: cost, m: m, p: p };
     }
     var need = R.q.need ? R.q.need(c.b, c.i, c.t - R.q.now, min) : { run: 0, calm: 0 };

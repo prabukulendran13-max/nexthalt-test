@@ -24,7 +24,7 @@
     DAY = 330,                            // minutes ahead searched; to the end of service when that's near
     KNOWN = 10 * MIN;                     // how long a bus out of sight is still counted on (feed.js)
   var WORRY = 5, CALM = 3, LOST = 60;     // chance x minutes later that's worth a warning, and that ends one; what no way on counts as
-  var PLANNED = { home: 0.6 };            // leaving at a time to come, or the day's first buses: a minute at home before you go (studies: 0.54 to 0.68)
+  var PLANNED = { home: 0.6, near: 0 };            // leaving at a time to come, or the day's first buses: a minute at home before you go (studies: 0.54 to 0.68)
   var TUK = { first: 110, km: 90, speed: 300 };   // Rs for the first km and each after (set rate, March 2026); metres a minute
 
   window.Trips = function (env) {
@@ -236,7 +236,9 @@
         leg.risk = { p: k.p, tight: tight(k, t, before && before.tight), unseen: unseen(k, t, before && before.unseen), why: k.why, stuck: k.stuck, last: k.last && R.q.full, arrive: k.arrive != null ? Math.round(k.arrive) : null, next: k.next ? { route: k.next.route, dep: Math.floor(k.next.t) } : null };
       });
       var st = t.start, doubt = null, held = was && was.doubt && sameBuses(0);
-      if (st && setOff == null && (unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
+      // On your way or at the stop, one warning still counts: its time has come and nobody has seen it.
+      var due = setOff != null && buses[0].due != null && buses[0].due < now && st && unseen(st, t, held && was.doubt.unseen);
+      if (st && (setOff == null || due) && (unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
         doubt = { unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null };
       }
       return { kind: kind, sig: t.sig, trip: t, shape: t.shape, from: from, to: to, legs: legs, direct: false, transfers: buses.length - 1, routes: buses.map(function (l) { return l.routeId; }),
@@ -430,6 +432,7 @@
         if (o.overdue) return;
         again(o, picked(o, w, res) || S(o.kind), w, res, at && at.trip === o.id ? at.away : null);
       });
+      better(res, S, open);
       // One that's over, with others still there, only confuses: it leaves the list (and says so if it's open).
       var left = res.all.some(function (o) { return !o.gone && !o.extra && !o.direct; });
       res.all.forEach(function (o) { o.hidden = !!o.gone && left; });
@@ -442,6 +445,30 @@
       });
       reasons(res);
       return res;
+    }
+
+    // A bus missed, or times that have moved: by now another way can be clearly better than what's on the screen. On the open trip it's offered, once its bus
+    // is gone or it gets you there 8 minutes later than when you opened it: until then you chose it knowing the others. A list is stale: made again.
+    function better(res, S, open) {
+      res.stale = false;
+      var shown = res.all.filter(function (o) { return o.kind === 'bus' && !o.gone && !o.extra; });
+      if (res.when || !shown.length) return;
+      var o = open != null ? res.all[open] : null, R = S('bus'), best = R.trips[0];
+      if (!best) return;
+      function beats(o) { return best.sig !== o.sig && o.trip.cost - best.cost >= 5 && o.arrive - end(best) >= 5; }
+      if (!o) {
+        var low = Math.min.apply(null, shown.map(function (y) { return y.trip.cost; }));
+        res.stale = beats(shown[0]) || shown[0].trip.cost - low >= 5;
+      } else if (o.kind === 'bus' && !o.gone && !o.overdue && o.riding == null && o.waiting == null && !o.pick) {
+        if (o.came == null) o.came = o.arrive;
+        if ((o.moved || o.arrive - o.came >= 8) && beats(o)) o.offer = Object.assign(view(R, best, res.from, res.to, 'bus'), { x: best, R: R });
+      }
+    }
+    // Take it: it becomes the open trip.
+    function swap(res, o) {
+      var f = o.offer, d = dress(f.R, f.x, E.again(f.R, f.shape), res.from, res.to, 'bus');
+      res.all[o.id] = Object.assign(d, { id: o.id, opened: true, known: o.known, why: [], kinds: [], came: d.arrive });
+      return res.all[o.id];
     }
 
     // A bus picked by hand is a new question, for shortly before it: what missing it would mean isn't known that far ahead in the first
@@ -480,7 +507,7 @@
       x = mine && (setOff != null || o.pick || mine.cost <= low.cost + R.w.stay) ? mine : low;
       if (mine && x !== mine) keep.moved = null;
       // The one that was given up is in sight again, and you can still catch it: it's yours again.
-      var back = keep.moved && keep.moved.bus && !o.pick && list.filter(function (a) { return same(a.call.b, keep.moved.bus) && a.rush <= x.rush && a.call.t <= x.call.t; })[0];
+      var back = keep.moved && keep.moved.bus && !o.pick && !(keep.moved.due != null && w.now > keep.moved.due + 10) && list.filter(function (a) { return same(a.call.b, keep.moved.bus) && a.rush <= x.rush && a.call.t <= x.call.t; })[0];
       if (back) { x = back; keep.moved = null; setOff = null; }
       if (!mine && !o.gone && want && !res.when) {                  // (no bus wanted: you asked for the suggested one back)
         // Why it isn't the bus that was shown: it has passed, you can't get there in time, or it never came.
@@ -488,7 +515,9 @@
         // live buses nobody knows whether it came.
         var past = o.dep <= w.now + 1, why = coming ? 'late' : w.blind ? past ? 'past' : 'off' : bus && bus.unseen ? 'noshow' : bus && (past || o.source === 'live' || (want.reg && bus.reg === want.reg && o.dep <= w.now + 8)) ? 'gone' : !past ? 'off' : o.source === 'live' ? 'gone' : 'noshow';
         // One that comes at about the same time is the same bus to you, whichever departure it turns out to be.
-        keep.moved = x && Math.abs(x.call.t - o.dep) < 5 ? null : { why: why, route: o.routes[0], dep: o.dep, bus: o.first, at: w.now };
+        // Named by the timetable's minute at its first stop. due: a departure whose bus was never in sight, given up for good 10 minutes after its time.
+        var its_ = busLegs(o.legs)[0], due = its_ && its_.due != null ? its_.due : null;
+        keep.moved = x && Math.abs(x.call.t - o.dep) < 5 ? null : { why: why, route: o.routes[0], dep: due != null && its_.i === 0 ? due : o.dep, due: its_ && !(its_.bus && its_.bus.reg) ? due : null, bus: o.first, at: w.now };
         keep.pick = null;
       }
       if (!x) {
@@ -635,6 +664,6 @@
       return x;
     }
 
-    return { net: net, board: board, ready: env.ready, plan: plan, retime: retime, switchTo: switchTo, calls: calls, firsts: firsts, why: why, daysTo: daysTo, allOf: allOf, keep: keep, solve: solve, world: world, shown: function () { return last; } };
+    return { net: net, board: board, ready: env.ready, plan: plan, retime: retime, swap: swap, switchTo: switchTo, calls: calls, firsts: firsts, why: why, daysTo: daysTo, allOf: allOf, keep: keep, solve: solve, world: world, shown: function () { return last; } };
   };
 })();

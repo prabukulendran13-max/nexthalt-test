@@ -39,6 +39,10 @@
     // Chance a start is run at all: its own bus is standing there / is on its way in / isn't seen but another bus is waiting / nobody.
     // The last two: [in the last 5 minutes, 20 minutes or more before].
     ran: { waiting: 0.98, coming: 0.98, another: [0.68, 0.8], nobody: [0.65, 0.92] },
+    // A bus's first trip of the day while that bus isn't in the feed (31 Dec 2026, 27 first trips from 5:05 am on). Most were in the feed 5 to 30 minutes
+    // before their time, the latest 8 minutes after it, standing at their first stop; 3 never came. Not in it at their time, half still came: but the
+    // chance counted here stays at 0.7 until 8 minutes after. Waiting for one that doesn't come costs those minutes, missing it half an hour.
+    first: [[-9, 0.2], [-8, 0.7], [5, 0.7], [10, 0.8], [20, 0.88]],
     // A change: spread of the minutes to spare, sqrt(a^2 + b^2 x minutes until it); never = the second bus doesn't run at all;
     // usual = the spread is this much wider when the buses are timed without a live reading
     miss: { going: [0, 1], notLeft: [3, 0.4], never: 0.037, usual: 1.2 }
@@ -206,7 +210,7 @@
         // Its bus's first trip of the day: it comes from the depot, and may only come up in the feed on its way. Board.js times it by the timetable.
         var fresh = !!(q.fresh && q.fresh(s));
         var due = (s.t - q.now) / MIN, back = coming[s.plate] != null && !used[s.plate] && s === q.starts[q.starts.length - 1];          // the day's last only: any other may have been run by another bus
-        var there = due >= -90 && (waiting.indexOf(s.plate) >= 0 || back || fresh);
+        var there = due >= -90 && (waiting.indexOf(s.plate) >= 0 || back || (fresh && due >= -10));
         if ((q.taken || []).indexOf(s) >= 0 || (due < -20 && !there) || due > (q.within || 180)) return;
         var here = waiting.indexOf(s.plate) >= 0 && !used[s.plate], on = coming[s.plate] != null && !used[s.plate], bus = null, how, chance, leaves = Math.max(due + N.leaves, 0.5);
         // the queue: buses standing here whose own start is later
@@ -215,10 +219,10 @@
         if (here) { bus = s.plate; how = 'waiting'; chance = N.ran.waiting; }
         else if (on) { bus = s.plate; how = 'coming'; chance = N.ran.coming; leaves = Math.max(leaves, coming[s.plate] + N.turn); }
         else {
-          if (due < (fresh ? -90 : -3) && !queue.length) return;            // overdue and nobody there: it isn't going to run
           if (fresh && due < -3) queue = [];                 // it may be on its way unseen: no reason for another to go in its place
+          if (due < (fresh ? -10 : -3) && !queue.length) return;            // overdue and nobody there: it isn't going to run
           how = queue.length ? 'another' : 'nobody';
-          chance = clampAt([[5, N.ran[how][0]], [20, N.ran[how][1]]], due);
+          chance = fresh && !queue.length ? clampAt(N.first, due) : clampAt([[5, N.ran[how][0]], [20, N.ran[how][1]]], due);
           if (due <= 5 && queue.length) bus = queue[0];     // before that its own bus may still turn up
         }
         if (bus) used[bus] = true;

@@ -95,9 +95,15 @@
 
   // "Routes as at 17 Oct 2026", from the data's build date, with the official map link.
   var OFFICIAL_MAP = 'https://lankametro.lk/en/smartmetro';
+  // Our own names: phones often have none for Sinhala, and fall back to English.
+  var DATES = {
+    en: { days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] },
+    si: { days: ['ඉරිදා', 'සඳුදා', 'අඟහ', 'බදාදා', 'බ්‍රහස්', 'සිකු', 'සෙන'], months: ['ජන', 'පෙබ', 'මාර්තු', 'අප්‍රේල්', 'මැයි', 'ජූනි', 'ජූලි', 'අගෝ', 'සැප්', 'ඔක්', 'නොවැ', 'දෙසැ'] },
+    ta: { days: ['ஞாயி', 'திங்', 'செவ்', 'புத', 'வியா', 'வெள்', 'சனி'], months: ['ஜன', 'பிப்', 'மார்', 'ஏப்', 'மே', 'ஜூன்', 'ஜூலை', 'ஆக', 'செப்', 'அக்', 'நவ', 'டிச'] }
+  };
   function fmtDate(v) {
     var d = new Date(v + 'T00:00:00');
-    return isNaN(d) ? v : d.toLocaleDateString(I.locale(), { day: 'numeric', month: 'short', year: 'numeric' });
+    return isNaN(d) ? v : d.getDate() + ' ' + (DATES[I.lang] || DATES.en).months[d.getMonth()] + ' ' + d.getFullYear();
   }
   function asAt() { return fmtDate(window.METRO_DATA.version); }
   function asAtLine(lead) {
@@ -198,9 +204,11 @@
   /* ---------- toast ---------- */
 
   var toastTimer;
-  function toast(msg, ms) {
+  // A word at the bottom of the screen; with something to tap, if there's something to undo.
+  function toast(msg, ms, act, fn) {
     var t = $('#toast');
     t.textContent = msg; t.hidden = false;
+    if (act) t.appendChild(h('button', { class: 'toast-act', type: 'button', onClick: function () { t.hidden = true; fn(); } }, act));
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, ms || 4000);
   }
@@ -964,7 +972,7 @@
     if (shown && shown.gone && shown.moved && r.now - shown.moved.at < 10) return false;                   // the last bus has just gone: you may be on it
     var trips = r.all.filter(function (o) { return !o.direct && !o.extra; });
     var blind = r.madeBlind && live.buses && live.lastGood > r.madeAt;         // the live buses came just after
-    if (!blind && r.madeOn === TT.dayStart(now) && !(r.when && r.ahead < 0) && !(trips.length && trips.every(function (o) { return o.gone; }))) return false;
+    if (!blind && !(r.stale && S.view === 'results') && r.madeOn === TT.dayStart(now) && !(r.when && r.ahead < 0) && !(trips.length && trips.every(function (o) { return o.gone; }))) return false;
     renewing = now;
     if (S.when && whenPast(S.when)) S.when = null;
     var when = S.when;
@@ -1074,12 +1082,6 @@
   var DAY_MS = 24 * 60 * 60 * 1000, COLOMBO = 330 * 60 * 1000;
   function midnight() { return Math.floor((Date.now() + COLOMBO) / DAY_MS) * DAY_MS - COLOMBO; }
   function minuteNow() { return Math.floor((Date.now() - midnight()) / 60000); }
-  // Our own names: phones often have none for Sinhala, and fall back to English.
-  var DATES = {
-    en: { days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] },
-    si: { days: ['ඉරිදා', 'සඳුදා', 'අඟහ', 'බදාදා', 'බ්‍රහස්', 'සිකු', 'සෙන'], months: ['ජන', 'පෙබ', 'මාර්තු', 'අප්‍රේල්', 'මැයි', 'ජූනි', 'ජූලි', 'අගෝ', 'සැප්', 'ඔක්', 'නොවැ', 'දෙසැ'] },
-    ta: { days: ['ஞாயி', 'திங்', 'செவ்', 'புத', 'வியா', 'வெள்', 'சனி'], months: ['ஜன', 'பிப்', 'மார்', 'ஏப்', 'மே', 'ஜூன்', 'ஜூலை', 'ஆக', 'செப்', 'அக்', 'நவ', 'டிச'] }
-  };
   // "Fri 1 Jan", in the chosen language.
   function dateWord(day) {
     var d = new Date(day + COLOMBO), w = DATES[I.lang] || DATES.en;
@@ -1303,9 +1305,11 @@
     if (!saved || !saved.from || !saved.to || Date.now() - saved.t > TRIP_TTL) return false;
     // A ride that's over, or a next bus that was never taken: nothing to come back to.
     var legs = saved.own ? saved.own.legs.filter(function (l) { return l.type === 'bus'; }) : [], riding = false, last = 0, left = 0;
-    legs.forEach(function (l, n) { var s = (saved.me || {})[n] || {}; if (s.on) riding = true; if (s.done) last = Math.max(last, s.done); else left++; });
+    legs.forEach(function (l, n) { var s = (saved.me || {})[n] || {}; if (s.on && !(s.eta && Date.now() > s.eta + 20 * 60000)) riding = true; else if (s.on) { last = Math.max(last, 1); return; } if (s.done) last = Math.max(last, s.done); else left++; });
     if (last && !riding && Date.now() - last > (left ? 90 : 20) * 60000) { forgetTrip(); return false; }
     S.from = saved.from; S.to = saved.to; S.when = saved.when || null;
+    // The trip itself comes back: where "Your location" was when it began doesn't matter any more, so the phone isn't asked.
+    if (riding || last || (saved.view === 'detail' && Date.now() - saved.t < 20 * 60000)) [S.from, S.to].forEach(function (p) { if (isHere(p)) p.t = Date.now(); });
     fromInput.value = pointName(S.from); toInput.value = pointName(S.to);
     syncClearButtons();
     Promise.resolve(runPlan()).then(function () {
@@ -1562,6 +1566,8 @@
     if (due != null) return o.arrive > due ? t('by.late', { n: whole(mins(o.arrive - due)), time: clockNow(due) }) : '';
     return o.close != null ? t(o.close < 1 ? 'by.none' : 'by.close', { n: whole(mins(o.close)) }) : '';
   }
+  // A departure's name: at its first stop the timetable's minute, whenever it's now expected to go; further on, when it's expected.
+  function ownTime(leg) { return leg.i === 0 && leg.due != null ? leg.due : leg.dep; }
   // Why a bus may not come: it stands still, it's the day's last, nobody has confirmed it, or it should have been seen by now.
   function mayNot(r, route, dep) {
     var why = r.why || (S.result.ahead > 0 ? 'loose' : 'unseen');
@@ -1570,7 +1576,7 @@
   // A change that could go wrong: time is short, or the bus hasn't been seen when it should have been. And what that would mean.
   function riskText(leg) {
     var r = leg.risk, then = r.last ? t(dayKey(r.tight ? 'warn.lost' : 'warn.ifnotLost')) : r.arrive != null ? t(r.tight ? 'warn.missed' : 'warn.ifnot', { time: clock(r.arrive) }) : '';
-    return [r.tight ? t('warn.tight', { wait: whole(mins(Math.max(1, leg.wait))), stop: stopName(leg.board) }) : mayNot(r, leg.routeId, leg.dep), then].filter(Boolean).join(' ');
+    return [r.tight ? t('warn.tight', { wait: whole(mins(Math.max(1, leg.wait))), stop: stopName(leg.board) }) : mayNot(r, leg.routeId, ownTime(leg)), then].filter(Boolean).join(' ');
   }
   function riskyLeg(o) {
     var list = o.legs.filter(function (l) { return l.risk && (l.risk.tight || l.risk.unseen) && !l.on; });
@@ -1580,7 +1586,7 @@
   // A first bus that may not come, or that you'd have to run for.
   function doubtText(o) {
     var d = o.doubt, leg = o.waiting != null ? o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting] : firstBus(o), then = d.last ? t(dayKey(d.unseen ? 'warn.ifnotLost' : 'warn.lost')) : d.arrive != null ? t(d.unseen ? 'warn.ifnot' : 'warn.missed', { time: clock(d.arrive) }) : '';
-    return [d.unseen ? mayNot(d, leg.routeId, leg.dep) : S.result.when ? t('warn.soon', { wait: whole(mins(Math.max(1, d.spare))) }) : t('warn.rush', { wait: whole(mins(Math.max(1, d.spare))) }), then].filter(Boolean).join(' ');
+    return [d.unseen ? mayNot(d, leg.routeId, ownTime(leg)) : S.result.when ? t('warn.soon', { wait: whole(mins(Math.max(1, d.spare))) }) : t('warn.rush', { wait: whole(mins(Math.max(1, d.spare))) }), then].filter(Boolean).join(' ');
   }
 
   // Why the bus isn't the one shown before.
@@ -1824,12 +1830,14 @@
       !o.gone && !o.done && dueText(o) ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: dueText(o) })) : null,
       o.moved ? h('div', { class: 'th-warn' }, icon('warning'), h('span', { text: movedText(o) }),
         gone ? h('button', { class: 'chip-btn', type: 'button', onClick: function () { onBus(o, gone); } }, t('go.onIt')) : null) : null,
+      o.offer && o.offer.x ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { track('quicker-way'); TR.swap(S.result, o); refreshView(); refreshMap(); body.scrollTop = 0; } },
+        h('span', { text: t('go.quicker', { route: firstBus(o.offer).routeId, stop: stopName(firstBus(o.offer).board), time: clock(o.offer.arrive) }) }), icon('chevron_right')) : null,
       o.safer && !started ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, o.safer.id); } }, h('span', { text: t(ownStop(o) ? 'go.saferStop' : 'go.safer', { leave: clock(o.safer.leave) }) })) : null,
       sooner ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, null); } }, h('span', { text: t('go.back') })) : null,
       o.hurry && !started && !S.result.when ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, o.hurry.id); } }, h('span', { text: t('go.hurry', { route: firstBus(o).routeId, time: clock(o.hurry.dep), arrive: clock(o.hurry.arrive) }) })) : null,
       next ? h('button', { class: 'th-later', type: 'button', onClick: function () { pick(o, next.id); } },
         h('span', { text: t(ownStop(o) ? 'go.laterStop' : 'go.later', { leave: clock(next.leave), arrive: clock(next.arrive) }) })) : null,
-      o.offer ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { TR.switchTo(o); refreshView(); refreshMap(); } },
+      o.offer && !o.offer.x ? h('button', { class: 'th-later offer', type: 'button', onClick: function () { TR.switchTo(o); refreshView(); refreshMap(); } },
         h('span', { text: t('go.offer', { stop: stopName(o.offer.legs[0].alight), routes: o.offer.routes.slice(1).join(', '), time: clock(o.offer.arrive) }) }), icon('chevron_right')) : null));
   }
   // Its last bus is over, but you're nowhere near where it should have left you.
@@ -1847,11 +1855,12 @@
   function onBus(o, b, idx) {
     if (idx == null) idx = o.legs.indexOf(o.legs.filter(function (l) { return l.type === 'bus'; })[o.waiting || 0]);
     var key = legKey(idx), R = legRange(o.legs[idx]);
+    if (stillAt(o.legs[idx], b)) { toast(t('ride.stillAt', { stop: stopName(o.legs[idx].board) }), 7000); return; }
     track('on-this-bus', { route: o.legs[idx].routeId });
     readySound();
     delete S.notOn[key];
     S.ride[key] = b.bus_id;
-    S.me[key] = { on: true, along: Math.max(R.boardAt, b.along || 0), t: Date.now() };
+    S.me[key] = { on: true, along: Math.max(R.boardAt, b.along || 0), t: Date.now(), tap: Date.now() };
     S.depLeg = null;
     follow(true);
     trackTrip(true);
@@ -1970,13 +1979,13 @@
   // Where this bus is, in minutes and stops; or that it hasn't set off, and what its time goes by.
   function statusLine(leg, idx, key) {
     var ride = leg.on ? rideBus(leg, key) : null;
-    if (ride) return h('div', { class: 'st-sub live ok' }, rideLive(leg, ride).text);
+    if (ride) return (S.me[key] || {}).past ? null : h('div', { class: 'st-sub live ok' }, rideLive(leg, ride).text);
     if (leg.on) return null;
     var R = legRange(leg), text;
     if (leg.source === 'live') {
       var b = busByReg(leg.bus.reg), n = b ? R.g.stopAt.filter(function (a, i) { return i <= R.board && a > b.along + 15; }).length : 0;
       var ago = b ? (Date.now() - (b.place ? b.place.t : b.heard)) / 60000 : 0;
-      text = b && b.place && b.place.stuck >= 8 && n ? t('live.stuck', { time: whole(mins(b.place.stuck)), stops: t('stops', { n: n }) }) : ago > 1.7 ? t(n ? 'live.lost' : 'live.lostNear', { time: whole(mins(ago)), stops: t('stops', { n: n }), when: soon(leg.dep) }) : b && Math.abs(R.boardAt - b.along) <= 40 ? t('live.here') : n ? t('live.in', { when: soon(leg.dep), stops: t('stops', { n: n }) }) : t('live.near', { when: soon(leg.dep) });
+      text = b && b.place && b.place.stuck >= 8 && n ? t('live.stuck', { time: whole(mins(b.place.stuck)), stops: t('stops', { n: n }) }) : ago > 1.7 ? t(n ? 'live.lost' : 'live.lostNear', { time: whole(mins(ago)), stops: t('stops', { n: n }), when: soon(leg.dep) }) : b && Math.abs(R.boardAt - b.along) <= 40 ? t('live.here') : n ? t(leg.dep <= S.result.now ? 'live.dueNow' : 'live.in', { when: soon(leg.dep), stops: t('stops', { n: n }) }) : t('live.near', { when: soon(leg.dep) });
       return h('div', { class: 'st-sub live ok' }, h('span', { text: text }));
     }
     if (S.result.when && leg.due != null) text = t('word.' + leg.source) + (R.board === 0 ? '' : ': ' + t('live.setsOff', { stop: stopName(R.d.stops[0]), time: clock(leg.due) }));
@@ -2002,6 +2011,10 @@
     out.push(h('button', { class: 'st-others', type: 'button', onClick: function () { track('bus-list-opened', { route: leg.routeId }); S.depLeg = idx; renderPanel(); body.scrollTop = 0; } },
       t('step.others', { route: leg.routeId }), icon('chevron_right')));
     return out;
+  }
+  // Your location is at the stop, and that bus is somewhere else.
+  function stillAt(leg, b) {
+    return !!(b && me.on && me.fix && Date.now() - me.heard < 30000 && me.fix.acc <= 100 && MP.haversine(me.fix, net.stops[leg.board]) < 120 && Date.now() - b.heard < 90000 && MP.haversine(me.fix, b) > 400);
   }
   function notOn(key) {
     S.notOn[key] = S.ride[key]; delete S.ride[key];
@@ -2829,6 +2842,11 @@
   // from its road for ten minutes. Losing sight of you is never a reason: nobody would tell you to get off.
   function riding(x, own, idle) {
     var s = x.s, R = x.R, now = Date.now(), stop = net.stops[x.leg.alight], name = stopName(x.leg.alight), fast = me.speed >= BUS_SPEED, slow = me.speed < STOP_SPEED;
+    if (s.tap && stillAt(x.leg, busById(S.ride[x.key])) && now - s.tap > 20000) {
+      S.me[x.key] = { no: now }; delete S.ride[x.key];
+      toast(t('ride.stillAt', { stop: stopName(x.leg.board) }), 7000);
+      return;
+    }
     var last = s.t, b = busById(S.ride[x.key]), there = busAt(b, R, true), mine = own ? ownAlong(R, s, own) : null, near = !!(b && own && MP.haversine(own, b) < 800);
     if (own && !idle) { if (s.fix && me.heard - s.fix > 60000) s.gap = true; else if (s.gap && mine != null && s.was != null && mine > s.was + 5 && mine < R.alightAt - 60) s.gap = false; s.was = mine; s.fix = me.heard; }
     if (mine != null) { if (mine > s.along || s.along - mine > 300) s.along = mine; s.t = now; }
@@ -2897,7 +2915,12 @@
   function tripStrip() {
     var text = !tripOpen() && tripLive() ? onTrip(function () { return rideText() || nextText(); }) : null;
     return text ? h('div', { class: 'me-card strip' }, h('button', { class: 'strip-go', type: 'button', onClick: openTheTrip }, icon('directions_bus'), h('span', { text: text }), icon('chevron_right')),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('trip.stop'), title: t('trip.stop'), onClick: function () { track('trip-stopped'); stopTrip(); renderPanel(); } }, icon('close'))) : null;
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('trip.stop'), title: t('trip.stop'), onClick: function () {
+        track('trip-stopped');
+        var was = S.trip, me_ = JSON.stringify(was.me), ride = JSON.stringify(was.ride);
+        stopTrip(); renderPanel();
+        toast(t('trip.stopped'), 8000, t('undo'), function () { Object.assign(was.me, JSON.parse(me_)); Object.assign(was.ride, JSON.parse(ride)); S.trip = was; renderPanel(); });
+      } }, icon('close'))) : null;
   }
   function syncStrip() {
     var was = body.querySelector('.strip'), now = tripStrip();

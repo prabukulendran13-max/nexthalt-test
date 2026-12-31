@@ -86,11 +86,10 @@
         Object.keys(coming).forEach(function (reg) { if (coming[reg].route === L.route && coming[reg].key !== key) c[reg] = coming[reg].min; });
         P.starts({ key: key, now: x.now, starts: x.starts[key] || [], waiting: waiting[key] || [], coming: c, taken: gone[key] || [], within: 24 * 60, fresh: fresh }).forEach(function (s) {
           var leaves = now + (s.how === 'waiting' ? Math.max(s.leaves, still(-s.due)) : s.leaves), unseen = s.how === 'nobody' && s.due < 0 && fresh(s.start), from = 0;
-          if (unseen) leaves = now + s.due + N.leaves;
+          // Not in the feed yet, so it hasn't left: they come up in it standing at their first stop, 3 to 6 minutes before they go.
+          if (unseen) leaves = Math.max(leaves, now + 2);
           var m = profile(key, leaves);
-          if (unseen && leaves + m[m.length - 1] < now) return;
-          while (unseen && leaves + m[from] < now) from++;
-          out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: from, unseen: unseen, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r, i) { return i || s.due <= 0 || leaves > now + s.due + N.leaves + 0.1 ? leaves + r : now + s.due; }) }, doubt(s.start, fresh(s.start) && s.how === 'nobody' && s.due > -3 ? Math.min(0.1, 1 - s.chance) : 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));      // (not seen yet is normal for a bus coming from the depot)
+          out.push(Object.assign({ id: id(key, s.start, x.day), key: key, reg: s.bus, from: from, unseen: unseen, live: false, source: x.usual && x.usual[key] ? 'usual' : 'timetable', timed: !!traffic[key], due: (s.start.t - x.day) / MIN, how: s.how, t: m.map(function (r, i) { return i || s.due <= 0 || leaves > now + s.due + N.leaves + 0.1 ? leaves + r : now + s.due; }) }, doubt(s.start, 1 - (s.due < -10 ? Math.min(s.chance, 0.85) : s.chance))));
         });
       });
       out.pace = pace; out.now = now; out.blind = !x.live; out.at = from;
