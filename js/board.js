@@ -64,7 +64,7 @@
       on.forEach(function (o) {
         var b = o.b, L = net.lines[b.key], seen = (b.t - x.day) / MIN, left = L.length - b.along;
         if (o.start) (gone[b.key] = gone[b.key] || []).push(o.start);
-        coming[b.reg] = { route: L.route, key: b.key, min: left < END ? -(b.still || 0) : seen - now + run(b.key, b.along, L.length - END / 2, hour) };
+        coming[b.reg] = { route: L.route, key: b.key, min: left < END ? -(b.still || 0) : seen - now + run(b.key, Math.max(b.along, b.ahead || 0), L.length - END / 2, hour) };          // (ahead: see from(); its next trip isn't to be said late either)
         if (left < END || stuck(b.stuck) === 1) return;                            // it has arrived; or it's parked
         var r = from(b.key, b.along, seen, b.ahead);
         // Moved off, but still within 350 m of its first stop: buses circle in the terminal, stop at the exit or settle down again (22 of 248 were still there
