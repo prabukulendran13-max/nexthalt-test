@@ -14,6 +14,10 @@
   var D = {};
 
   D.en = {
+    "leave.bus": "Your {dep} {route} comes in {time}",
+    "leave.earlierStop": "Your bus is coming earlier: be at the stop by {time}",
+    "leave.nowStop": "Be at the stop now for the {dep} {route}",
+    "leave.soonStop": "Be at the stop in {time} for the {dep} {route}",
     "go.keepLeave": "Keep this page open to be told when to leave, and when to get off.",
     "leave.earlier": "Your bus is coming earlier: leave by {time}",
     "leave.now": "Leave now for the {dep} {route}",
@@ -471,6 +475,10 @@
   };
 
   D.si = {
+    "leave.bus": "ඔබේ {dep} {route} බසය {time}කින් එයි",
+    "leave.earlierStop": "ඔබේ බසය කලින් එයි: {time} ට පෙර නැවතුමේ සිටින්න",
+    "leave.nowStop": "{dep} {route} බසයට දැන් නැවතුමේ සිටින්න",
+    "leave.soonStop": "{dep} {route} බසයට {time}කින් නැවතුමේ සිටින්න",
     "go.keepLeave": "පිටත් විය යුතු විටත් බැසිය යුතු විටත් දැන ගැනීමට මෙම පිටුව විවෘතව තබන්න.",
     "leave.earlier": "ඔබේ බසය කලින් එයි: {time} ට පෙර පිටත් වන්න",
     "leave.now": "{dep} {route} බසයට දැන් පිටත් වන්න",
@@ -937,6 +945,10 @@
   };
 
   D.ta = {
+    "leave.bus": "உங்கள் {dep} {route} இன்னும் {time} வரும்",
+    "leave.earlierStop": "உங்கள் பேருந்து முன்னதாக வருகிறது: {time}க்குள் நிறுத்தத்தில் இருங்கள்",
+    "leave.nowStop": "{dep} {route}க்கு இப்போதே நிறுத்தத்தில் இருங்கள்",
+    "leave.soonStop": "{dep} {route}க்கு இன்னும் {time} நிறுத்தத்தில் இருங்கள்",
     "go.keepLeave": "எப்போது புறப்பட வேண்டும், எப்போது இறங்க வேண்டும் என அறிய இந்தப் பக்கத்தைத் திறந்தே வைத்திருங்கள்.",
     "leave.earlier": "உங்கள் பேருந்து முன்னதாக வருகிறது: {time}க்குள் புறப்படுங்கள்",
     "leave.now": "{dep} {route}க்கு இப்போது புறப்படுங்கள்",

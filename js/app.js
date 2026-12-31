@@ -2002,11 +2002,24 @@
     onTrip(function () {
       var o = S.result && S.result.all[S.sel], k = S.trip.leave;
       if (!o || !beforeLeaving(o) || S.result.ahead > 0) return;
-      var f = firstBus(o), left = o.leave - (Date.now() - TT.dayStart(Date.now())) / 60000, which = { route: f.routeId, dep: clock(f.dep) };
-      if (!k) k = S.trip.leave = { said: o.leave, soon: left < 7, now: left < 1 };
+      var f = firstBus(o), now = (Date.now() - TT.dayStart(Date.now())) / 60000, left = o.leave - now, which = { route: f.routeId, dep: clock(f.dep) };
+      var spare = f.dep - now - (ownStop(o) ? 0 : o.legs[0].mins), begun = left < 1 && spare > 10.5;
+      if (!k) k = S.trip.leave = { bus: f.bus.id, dep: f.dep, said: o.leave, soon: left < 7, now: left < 1 && !begun };
+      // Every bus has its own: going for a later one, by choice or because the first has gone, it starts afresh.
+      else if (k.bus !== f.bus.id) { if (f.dep >= k.dep + 3) k = S.trip.leave = { bus: f.bus.id, said: o.leave, soon: left < 5, now: false }; k.bus = f.bus.id; }
+      k.dep = f.dep;
       if (k.now) return;
-      if (me.fix && MP.haversine(me.fix, net.stops[f.board]) < 80) { k.now = true; return; }           // already there
-      function say(key, more) { ping(); toast(t(key, Object.assign({}, which, more)), 15000); track('leave-alert', { what: key }); }
+      // Never kept quiet by where you seem to be: a home beside the stop, or one rough reading, and somebody who counts on it would miss the bus.
+      function say(key, more) { ping(); toast(t(key + (ownStop(o) ? 'Stop' : ''), Object.assign({}, which, more)), 15000); track('leave-alert', { what: key }); }
+      // You live beside the stop, or are there long before your bus: there's no leaving to speak of. Then it goes by the bus, ten minutes before and three.
+      if (begun || k.near && left < 1) {
+        k.near = true;
+        if (spare > 10.5 || k.three || (k.ten && spare > 3.5)) return;
+        if (spare <= 3.5) k.three = true;
+        k.ten = true; ping(); toast(t('leave.bus', Object.assign({ time: whole(mins(Math.max(1, Math.round(f.dep - now)))) }, which)), 15000); track('leave-alert', { what: 'leave.bus' });
+        return;
+      }
+      k.near = false;
       if (left < 0.75) { k.now = true; say('leave.now'); }
       else if (o.leave <= k.said - 3 && left <= 15) { k.said = o.leave; k.soon = k.soon || left < 6; say('leave.earlier', { time: clock(o.leave) }); }       // (further off it may well change back)
       else {
