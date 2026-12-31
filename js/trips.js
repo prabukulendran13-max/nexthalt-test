@@ -382,6 +382,8 @@
       function add(R, trips, kind, extra) {
         trips.forEach(function (t) {
           var list = E.again(R, t.shape), x = list.filter(function (a) { return a.call.b === t.first; })[0] || list[0];
+          // (The one to leave with is the engine's, even if a later one promises the same arrival: of 803 such pairs on real buses the later start got there
+          // 5 minutes later or more in 22%, by over an hour on average. An early start catches connections nobody could promise.)
           if (x) res.all.push(Object.assign(dress(R, x, list, from, to, kind), { extra: !!extra, clear: !!t.clear, kinds: kind === 'tuk' ? [R.q.by != null ? 'later' : 'sooner'] : (t.why || []).map(function (y) { return y.what; }) }));
         });
       }
