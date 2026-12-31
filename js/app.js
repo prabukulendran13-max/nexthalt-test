@@ -1283,6 +1283,8 @@
       keepTrip(S.from, S.to, S.when);
     } catch (e) {}
   }
+  // Part-way through a trip it's kept whole: planned again from the start it could be gone, once its first bus has stopped running for the day.
+  var OWN = ['kind', 'sig', 'shape', 'whole', 'from', 'to', 'legs', 'direct', 'transfers', 'routes', 'leave', 'leaveAt', 'arrive', 'mins', 'dep', 'first', 'source', 'fare', 'tukFare', 'tukM', 'walkM'];
   function keepTrip(from, to, when) {
       var o = S.result.all[S.sel], pre = S.sel + ':';
       var mine = function (x) {
@@ -1292,15 +1294,17 @@
       };
       sessionStorage.setItem(TRIP_KEY, JSON.stringify({
         t: Date.now(), from: from, to: to, when: when, view: S.view, sig: o ? o.kind + ' ' + o.sig : null, pick: o ? o.pick || null : null, bus: o && o.first && !o.gone ? { first: o.first, dep: o.dep, leave: o.leave, leaveAt: o.leaveAt, source: o.source } : null, shape: o ? o.whole || o.shape : null,
-        ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
+        own: o && underWay() ? OWN.reduce(function (z, k) { z[k] = o[k]; return z; }, {}) : null, ride: mine(S.ride), notOn: mine(S.notOn), me: mine(S.me), asked: S.trip && S.trip.result === S.result && S.trip.sel === S.sel ? S.trip.asked : false
       }));
   }
   function restoreTrip() {
     var saved = null;
     try { saved = JSON.parse(sessionStorage.getItem(TRIP_KEY) || 'null'); } catch (e) {}
     if (!saved || !saved.from || !saved.to || Date.now() - saved.t > TRIP_TTL) return false;
-    // A ride that's long over: nothing to come back to.
-    if (Object.keys(saved.me || {}).length && Object.keys(saved.me).every(function (k) { return saved.me[k].done && Date.now() - saved.me[k].done > 20 * 60000; })) { forgetTrip(); return false; }
+    // A ride that's over, or a next bus that was never taken: nothing to come back to.
+    var legs = saved.own ? saved.own.legs.filter(function (l) { return l.type === 'bus'; }) : [], riding = false, last = 0, left = 0;
+    legs.forEach(function (l, n) { var s = (saved.me || {})[n] || {}; if (s.on) riding = true; if (s.done) last = Math.max(last, s.done); else left++; });
+    if (last && !riding && Date.now() - last > (left ? 90 : 20) * 60000) { forgetTrip(); return false; }
     S.from = saved.from; S.to = saved.to; S.when = saved.when || null;
     fromInput.value = pointName(S.from); toInput.value = pointName(S.to);
     syncClearButtons();
@@ -1309,7 +1313,10 @@
       var o = S.result.all.filter(function (x) { return x.kind + ' ' + x.sig === saved.sig; })[0];
       // Part-way through it, the trip itself is what matters, even if it would no longer be suggested from the start.
       var on = Object.keys(saved.me || {}).some(function (k) { return saved.me[k].on || saved.me[k].done; });
-      if (saved.shape && (on || o)) o = TR.keep(S.result, o, saved.shape, saved.sig) || o;
+      if (on && saved.own) {
+        o = Object.assign({ id: 0, later: [], next: [], why: [], kinds: [], doubt: null, gone: false, known: true }, saved.own);
+        S.when = null; Object.assign(S.result, { all: [o], when: null, ahead: 0, over: null, dead: null, stroll: null, needs: null, guess: false }); syncWhen();
+      } else if (saved.shape && (on || o)) o = TR.keep(S.result, o, saved.shape, saved.sig) || o;
       if (!o) return;
       S.sel = o.id;
       var back = function (x, into) { Object.keys(x || {}).forEach(function (leg) { into[o.id + ':' + leg] = x[leg]; }); };
@@ -2739,14 +2746,13 @@
   }
   // The open trip is the one that's followed, unless another one is under way, or was asked for and it isn't the open one's bus that you've taken.
   function followOpen() { if (S.view === 'detail' && me.on && (tripOpen() || !tripLive() || (!onTrip(stage) && tookOpen()))) follow(); }
-  // Riding along with a tracked bus of the open trip's first line, and none of the other trip's line is nearer.
+  // Riding along with a tracked bus of the open trip's first line, and none of the other trip's line anywhere near: two lines' buses often leave together.
   function tookOpen() {
     function mate() {
       var o = S.result && S.result.all[S.sel], leg = o && !o.direct && firstBus(o), a = leg && me.fix ? meAlong(leg) : null, R = a != null && legRange(leg);
       return R && a > R.boardAt + 50 && a < R.alightAt - 30 ? busAround(R, a) : null;
     }
-    var b = me.speed >= BUS_SPEED && mate(), c = b && onTrip(mate);
-    return !!b && !(c && (c.bus_id === b.bus_id || MP.haversine(me.fix, c) < MP.haversine(me.fix, b)));
+    return me.speed >= BUS_SPEED && !!mate() && !onTrip(mate);
   }
   function stopTrip() {
     forgetTrip();
