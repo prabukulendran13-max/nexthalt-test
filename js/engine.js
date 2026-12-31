@@ -138,7 +138,7 @@
     if (q.aboard) on[q.aboard.bus] = true;
     q.access.forEach(function (a) { t = q.now + endMin(a, w); if (soon[a.id] == null || t < soon[a.id]) soon[a.id] = t; });
     for (n = events.length - 1; n >= 0; n--) {
-      var e = events[n], stop = e.stop, aboard = on[e.b.id], get = soon[stop] != null && soon[stop] <= e.t;
+      var e = events[n], stop = e.stop, aboard = on[e.b.id], get = soon[stop] != null && soon[stop] <= e.t + (q.grace ? q.grace(e.b, e.i) : 0);
       if (!aboard && !get) continue;
       on[e.b.id] = true;
       out.push({ t: e.t, b: e.b, i: e.i, line: e.line, stop: stop, get: get, off: !!aboard });     // get: you could get on here. off: you could be on it, and get off
@@ -295,7 +295,7 @@
   // To be there by a set time, what counts isn't the wait before you leave but when you'd arrive: ending() has that.
   function setOff(R, a, c, y) {
     var w = R.w, min = endMin(a, w), spare = c.t - R.q.now - min, best = null, by = R.q.by, left = by != null ? by - arrival(y, w) : 0;
-    if (spare < 0 || left < 0) return null;
+    if (spare < -(R.q.grace ? R.q.grace(c.b, c.i) : 0) || left < 0) return null;          // grace: a bus that hardly ever leaves on the minute can be tried for a little later
     // At the stop there's no cheaper place to wait, and nothing to lose by trying for the bus that's due: missing it then costs what waiting for the next
     // one would, not more. So the next bus never ranks behind the one after it.
     var near = by == null && w.near ? Math.max(0, 1 - min / w.near) : 0, home = w.home + near * Math.max(0, w.wait - w.home), after = c.missed.cost;
@@ -310,7 +310,7 @@
     for (var k = c.safe, m = 0; k <= Math.max(20, c.safe) && m >= (k === c.safe ? 0 : (k - 1) / 2); k++) {      // from what's safe (at least a minute) to 10, by halves, or as much as there is
       m = Math.min(spare, k / 2);
       var p = m < k / 2 ? chance(R.q, m, c, true) : odds[k] != null ? odds[k] : (odds[k] = chance(R.q, m, c, true));
-      var cost = (by != null ? 0 : home * (spare - m)) + endCost(a, w) + w.early * m + y.cost + p * Math.max(0, after - y.cost);
+      var cost = (by != null ? 0 : home * (spare - m)) + endCost(a, w) + w.early * Math.max(0, m) + y.cost + p * Math.max(0, after - y.cost);
       if (!best || cost < best.cost) best = { cost: cost, m: m, p: p };
     }
     var need = R.q.need ? R.q.need(c.b, c.i, c.t - R.q.now, min) : { run: 0, calm: 0 };

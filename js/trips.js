@@ -91,6 +91,7 @@
       var w = board.build({ now: now, day: day, starts: starts, usual: guess, loose: loose, traffic: traffic, live: live });
       if (at && at.along != null && !at.bus) w.push(Object.assign({ id: 'you', key: at.key, reg: null, live: true, source: 'live', ghost: 0 }, w.at(at.key, at.along, at.seen ? (at.seen - day) / MIN : w.now)));
       w.usual = !known && !live; w.loose = loose;
+      w.forEach(function (b) { b.now = w.now; });
       w.end = w.reduce(function (a, b) { return Math.max(a, b.t[b.t.length - 1] || 0); }, 0);   // when the last bus gets in
       return w;
     }
@@ -142,7 +143,7 @@
     }
     function ask(to, w, access, egress, extra) {
       var s = span(w);
-      return Object.assign({ now: s.now, horizon: s.horizon, full: s.full, by: null, miss: board.miss, spread: function (b, i) { return board.spread(b, i, w.now); }, safe: board.safe, need: board.need, access: access, egress: egress,
+      return Object.assign({ now: s.now, horizon: s.horizon, full: s.full, by: null, miss: board.miss, spread: function (b, i) { return board.spread(b, i, w.now); }, safe: board.safe, need: board.need, grace: board.grace, access: access, egress: egress,
         home: function (id) { var t = tukFor(km(net.stops[id], to) * 1000); return { min: t.min, rupees: t.rupees }; } }, extra);
     }
     // Every trip there is, without a tuk (R) and with one (T). Nothing in those hours: looks at the whole day before saying so.
@@ -243,10 +244,12 @@
       var due = setOff != null && buses[0].due != null && buses[0].due < now && st && unseen(st, t, held && was.doubt.unseen);
       // At the stop, and the bus is due this moment: it may just have gone. What to take then is worth knowing, even if it gets you there as soon.
       var here = x.access && !(x.access.min != null ? x.access.min : x.access.m), just = !!(st && here && x.call.b.live && st.p >= 0.5);
-      if (st && (setOff == null || due || just) && (just || unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
+      // At its first stop and late: it can go at any moment. Due there about now: it leaves a minute or two after its time.
+      var first = buses[0].i === 0 && buses[0].due != null && buses[0].source !== 'live' && !here ? buses[0].how === 'waiting' && buses[0].due < now ? 'any' : x.early < 1 ? 'due' : null : null;
+      if (st && (setOff == null || due || just || first === 'any') && (just || first === 'any' || unseen(st, t, held && was.doubt.unseen) || x.tight || (x.early < 6 && worry(st, t, held && !was.doubt.unseen)))) {
         // What to take then: the best way from here without this bus, from this stop or another.
         var alt = just ? R.trips.filter(function (y) { return y.call.b !== x.call.b && !y.rush; })[0] : null;
-        doubt = { just: just ? { route: alt ? net.lines[alt.call.b.key].route : null, dep: alt ? Math.floor(alt.call.t) : null, stop: alt && alt.access && alt.access.id !== x.access.id ? alt.access.id : null, arrive: alt ? Math.round(end(alt)) : null, x: alt, R: R, kind: kind } : null, unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null };
+        doubt = { just: just ? { route: alt ? net.lines[alt.call.b.key].route : null, dep: alt ? Math.floor(alt.call.t) : null, stop: alt && alt.access && alt.access.id !== x.access.id ? alt.access.id : null, arrive: alt ? Math.round(end(alt)) : null, x: alt, R: R, kind: kind } : null, unseen: unseen(st, t, held && was.doubt.unseen), why: st.why, stuck: st.stuck, spare: Math.max(0, Math.floor(x.early)), last: st.last && R.q.full, arrive: st.arrive != null ? Math.round(st.arrive) : null, first: first };
       }
       return { kind: kind, sig: t.sig, trip: t, shape: t.shape, from: from, to: to, legs: legs, direct: false, transfers: buses.length - 1, routes: buses.map(function (l) { return l.routeId; }),
         leave: leave, leaveAt: setOff != null && was ? was.leaveAt : t.leave, arrive: at, mins: at - leave, dep: buses[0].dep, first: buses[0].bus, source: buses[0].source, fare: t.fare, tukFare: t.tukFare, tukM: t.tukM,
@@ -262,8 +265,8 @@
     // before it if this one has a change you could miss, and whether anything later gets you there today at all.
     function dress(R, x, list, from, to, kind, was, setOff) {
       var o = view(R, x, from, to, kind, was, setOff);
-      // One you'd have to run for is only mentioned.
-      var hurry = list.filter(function (a) { return a.rush && a.call.t < x.call.t - 0.5; }).pop();
+      // One you'd have to run for is only mentioned; and so is an earlier one that gets you there sooner, when the trip has moved on from it.
+      var hurry = list.filter(function (a) { return a.call.t < x.call.t - 0.5 && (a.rush || end(a) < end(x) - 5); }).pop();
       list = list.filter(function (a) { return !a.rush || a === x; });
       var good = list.filter(function (a) { return !list.some(function (b) { return b.leave > a.leave + 0.5 && end(b) <= end(a) + 0.5; }); });
       function brief(a) { return { id: a.call.b.id, leave: Math.floor(a.leave), dep: Math.floor(a.call.t), arrive: Math.round(end(a)) }; }
@@ -283,7 +286,7 @@
         var calm = list.filter(function (a) { if (a.leave > x.leave - 2) return false; var t = E.write(R, a); return !t.risks.some(function (r) { return tight(r, t, true); }); });
         if (calm.length) o.safer = brief(calm[calm.length - 1]);
       }
-      o.hurry = hurry ? brief(hurry) : null;
+      o.hurry = hurry ? Object.assign(brief(hurry), { rush: !!hurry.rush }) : null;
       // There by the time you gave, but not by much: a bus running late, as they do now and then, would make you late too.
       var z = x.way, left = R.q.by != null ? R.q.by - o.arrive : 99;
       while (z.off.way) z = z.off.way;
@@ -546,8 +549,10 @@
       var gone_ = mine && away == null && told != null && walk > 0 && !o.pick && mine.cost > low.cost + R.w.stay;
       if ((!mine || gone_) && !o.gone && coming && open) {
         var left = away != null ? away * 1.3 / E.W.speed : Math.max(0, walk - Math.max(0, w.now - (told != null ? Math.min(told, o.leaveAt) : o.leaveAt))), time = bus.t[first.i] - w.now;
-        if (away == null || reckon || left <= time + 1) {
-          var then = E.again(R, { access: Object.assign({}, s.access, { min: Math.min(left, Math.max(0, time - 0.01)) }), legs: s.legs, egress: s.egress }, null, stay), it = its(then);
+        // Moving off this minute, and you're nearly there: half are out of the terminal a minute later, 1 in 10 not for 3 minutes or more. Said as it is.
+        var off = bus.leaving && first.i === 0 && left <= 3;
+        if (away == null || reckon || off || left <= time + 1) {
+          var then = E.again(R, { access: Object.assign({}, s.access, { min: off ? 0 : Math.min(left, Math.max(0, time - 0.01)) }), legs: s.legs, egress: s.egress }, null, stay), it = its(then);
           if (it && (!mine || it.cost <= best(then).cost + R.w.stay)) { mine = it; setOff = Math.min(o.leave, Math.floor(w.now)); there = away == null || reckon; }
         }
       }
@@ -580,8 +585,10 @@
       if (setOff == null && away != null && !res.when && (away < 80 || away * 1.3 / E.W.speed < walk - 2)) setOff = Math.min(o.leave, Math.floor(w.now));
       var d = dress(R, x, E.again(R, shape || s), res.from, res.to, o.kind, o, setOff);
       if (!shape) d.shape = whole;
-      if (setOff != null) {                                         // the walk is still told as the whole of it, until you're at the stop
-        if (o.legs[0].type !== 'bus' && d.legs[0].type !== 'bus') { d.legs[0].mins = o.legs[0].mins; d.legs[0].arr = Math.min(d.dep, d.legs[0].dep + d.legs[0].mins); }
+      if (setOff != null && d.legs[0].type !== 'bus') {             // on your way: what's left of the walk; without your location the whole of it, until you must be there
+        var w0 = d.legs[0], here_ = away != null && !reckon;
+        if (!here_) w0.m = whole.access.m;
+        w0.mins = Math.max(1, Math.round(here_ ? away * 1.3 / E.W.speed : walk)); w0.arr = Math.min(d.dep, (here_ ? Math.floor(w.now) : w0.dep) + w0.mins);
       }
       var still = o.first && same(d.first, o.first);
       Object.assign(o, { safer: null, hurry: null }, d, keep);
@@ -660,7 +667,7 @@
     // The buses of one line still to call at one of its stops, soonest first: the same ones the trips go by. day: another day's, all of them.
     function calls(key, i, day, res) {
       return (day != null ? allOf(day) : (res && res.buses) || last || world()).filter(function (b) { return b.key === key && b.t[i] != null && b.from <= i && b.ghost < 0.5; })
-        .map(function (b) { return { id: b.id, reg: b.reg, dep: b.t[i], source: b.source }; }).sort(function (a, b) { return a.dep - b.dep; })
+        .map(function (b) { return { id: b.id, reg: b.reg, dep: b.t[i], source: b.source, any: i === 0 && b.how === 'waiting' && b.due < b.now ? b.due : null }; }).sort(function (a, b) { return a.dep - b.dep; })
         .filter(function (b, n, all) { var p = all[n - 1]; return !p || b.source === 'live' || p.source === 'live' || Math.floor(b.dep) !== Math.floor(p.dep); });      // two in the same minute read as one
     }
 

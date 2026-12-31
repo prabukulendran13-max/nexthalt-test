@@ -14,6 +14,11 @@
   var D = {};
 
   D.en = {
+    "opt.sooner": "One at {time} too",
+    "go.sooner": "Sooner: {time} → {arrive}",
+    "warn.first": "Be quick: it's due to leave at {time}, and often goes a minute or two later.",
+    "warn.any": "Be quick: it's late and can leave at any moment.",
+    "time.any": "any minute now",
     "live.leavingNow": "Live: leaving now",
     "toast.newPlan": "New plan, from where you are now",
     "toast.other": "You're on the {route}. New plan: get off at {stop}.",
@@ -453,6 +458,11 @@
   };
 
   D.si = {
+    "opt.sooner": "{time} ටත් එකක් ඇත",
+    "go.sooner": "කලින්: {time} → {arrive}",
+    "warn.first": "ඉක්මන් කරන්න: එය {time} ට පිටත් විය යුතුය, බොහෝ විට මිනිත්තුවක් දෙකක් පමා වේ.",
+    "warn.any": "ඉක්මන් කරන්න: එය ප්‍රමාදයි, ඕනෑම මොහොතක පිටත් විය හැක.",
+    "time.any": "ඕනෑම මොහොතක",
     "live.leavingNow": "සජීවී: දැන් පිටත් වෙමින් සිටී",
     "toast.newPlan": "නව සැලැස්මක්, ඔබ දැන් සිටින තැන සිට",
     "toast.other": "ඔබ සිටින්නේ {route} බසයේය. නව සැලැස්ම: {stop} හිදී බසින්න.",
@@ -901,6 +911,11 @@
   };
 
   D.ta = {
+    "opt.sooner": "{time}க்கும் ஒன்று உண்டு",
+    "go.sooner": "முன்னதாக: {time} → {arrive}",
+    "warn.first": "விரைந்து செல்லுங்கள்: அது {time}க்குப் புறப்பட வேண்டும், பெரும்பாலும் ஓரிரு நிமிடம் தாமதமாகும்.",
+    "warn.any": "விரைந்து செல்லுங்கள்: அது தாமதமாகிவிட்டது, எந்த நிமிடத்திலும் புறப்படலாம்.",
+    "time.any": "எந்த நிமிடத்திலும்",
     "live.leavingNow": "நேரலை: இப்போது புறப்படுகிறது",
     "toast.newPlan": "புதிய திட்டம், நீங்கள் இப்போது இருக்கும் இடத்திலிருந்து",
     "toast.other": "நீங்கள் {route} இல் இருக்கிறீர்கள். புதிய திட்டம்: {stop} இல் இறங்குங்கள்.",

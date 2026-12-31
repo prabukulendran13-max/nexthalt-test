@@ -63,7 +63,7 @@
         // Moved off, but still within 350 m of its first stop: buses circle in the terminal, stop at the exit or settle down again (22 of 248 were still there
         // 3 minutes later, 30-31 Dec 2026). It's due there now and may have just gone; it has gone once it's out.
         if (b.leaving) for (; r.from > 0;) r.t[--r.from] = now + 0.05;
-        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: stuck(b.stuck), why: stuck(b.stuck) ? 'stuck' : null, stuck: b.stuck || 0, along: b.along, still: b.still || 0 }, r));
+        out.push(Object.assign({ id: o.start ? id(b.key, o.start, x.day) : b.key + '@' + b.reg, key: b.key, reg: b.reg, live: true, source: 'live', timed: !!traffic[b.key], ghost: stuck(b.stuck), why: stuck(b.stuck) ? 'stuck' : null, stuck: b.stuck || 0, along: b.along, still: b.still || 0, leaving: !!b.leaving }, r));
       });
 
       // A bus's first trip of the day, as long as that bus isn't in sight anywhere. (Once it is, it has left or it's standing somewhere: no longer unknown.)
@@ -109,8 +109,22 @@
 
     // The chance a bus has gone when you reach its stop with `slack` minutes to spare. first: you get there on foot, so only the
     // bus can be off its time; at a change both can. Never coming at all is counted apart (bus.ghost).
+    // Gone from its first stop by so many minutes after its time: 253 departures, 30-31 Dec 2026. One in 250 left before it, half stay two minutes more.
+    var OFF = [[-1, 0.004], [0, 0.006], [0.5, 0.03], [1, 0.12], [1.5, 0.3], [2, 0.48], [2.5, 0.62], [3, 0.73], [4, 0.83], [5, 0.89], [7, 0.94], [10, 0.97], [20, 0.99]];
+    function off(x) {
+      if (x <= OFF[0][0]) return x < -2 ? 0 : OFF[0][1];
+      for (var k = 1; k < OFF.length; k++) if (x < OFF[k][0]) return OFF[k - 1][1] + (OFF[k][1] - OFF[k - 1][1]) * (x - OFF[k - 1][0]) / (OFF[k][0] - OFF[k - 1][0]);
+      return 0.99;
+    }
+    function starts(bus, i) { return i === 0 && bus.due != null && !bus.live; }          // it's yet to leave, from the very stop where you get on
+    // You're there `slack` minutes before its time. Standing there now, it hasn't left yet, however late; not back from its last trip, it leaves so much later.
+    function missStart(slack, ahead, bus) {
+      var due = bus.how === 'coming' || bus.how === 'nobody' ? Math.max(bus.due, bus.t[0]) : bus.due, now = bus.t[0] - ahead, base = bus.how === 'waiting' ? off(now - due) : 0;
+      return Math.max(0, Math.min(1, (off(bus.t[0] - slack - due) - base) / (1 - base)));
+    }
     function miss(slack, ahead, bus, i, first) {
       var r = N.range, sd;
+      if (first && starts(bus, i)) return missStart(slack, ahead, bus);
       if (first) sd = (bus.live ? wide(bus.timed ? r.live.early : r.usual.early, ahead) : wide(bus.timed ? r.notLeftLive.early : r.notLeftUsual.early, bus.t[i] - bus.t[0])) / 1.2816;
       else sd = wide(bus.live ? N.miss.going : N.miss.notLeft, bus.live ? Math.max(1, ahead) : Math.max(1, Math.min(45, ahead))) * (bus.timed ? 1 : N.miss.usual);
       if (bus.how === 'timetable') sd *= 1.2;             // no live buses at all: about that much wider
@@ -135,6 +149,8 @@
     // worst that can happen. From three minutes' walk to eight, more and more is asked.
     function need(bus, i, ahead, walk) {
       if (!(walk > 0)) return { calm: 0, run: 0 };
+      // At a first stop the bus doesn't leave before its time, and hardly ever within half a minute of it: 3 in 100.
+      if (starts(bus, i) && !(bus.how === 'waiting' && bus.due < bus.t[i] - ahead)) return { calm: 1, run: -0.5 };
       var calm = bus.due != null && i === 0 ? Math.max(1, bus.t[0] - (bus.due - 1)) : Math.max(2, Math.min(TOP - 2, 1.87 * Math.sqrt(over(bus, i, ahead)) - 1.25 + anyMinute(bus, i, ahead)));
       return { calm: calm, run: calm * Math.min(1, Math.max(0, (walk - 3) / 5)) };
     }
@@ -143,7 +159,9 @@
       var r = N.range, L = bus.live ? (bus.timed ? r.live : r.usual) : (bus.timed ? r.notLeftLive : r.notLeftUsual);
       return Math.max(1, wide(L.late, bus.t[i] - (bus.live ? now : bus.t[0])) / 1.2816);
     }
-    return { build: build, spread: spread, miss: miss, safe: safe, need: need };
+    // How far past its time it's still worth a try: half are gone 2 minutes after it, 3 in 4 after 3.
+    function grace(bus, i) { return starts(bus, i) ? 3 : 0; }
+    return { build: build, spread: spread, miss: miss, safe: safe, need: need, grace: grace };
   }
 
   var api = { make: make };
