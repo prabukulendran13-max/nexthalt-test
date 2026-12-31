@@ -179,6 +179,15 @@
       // Nor is any bus when you can walk it in five minutes.
       function helps(t) { return all == null || (all > 400 && t.walkM < all * 0.8); }
       var good = bus.filter(helps); good.rest = (bus.rest || []).filter(helps);
+      // Asked for the day's first buses: the way that gets there first of all is on the list whatever else it costs. An early shift hangs on it.
+      if (when && when.first && !quick && good.length) {
+        var first = null;
+        R.trips.forEach(function (x) { if (!x.rush && (!first || end(x) < end(first) - 0.5 || (end(x) < end(first) + 0.5 && x.leave > first.leave))) first = x; });
+        if (first && end(first) <= good[0].arrive - 10 && !good.some(function (t) { return t.arrive <= end(first) + 5; })) {
+          var dawn = E.write(R, first);
+          if (helps(dawn)) { dawn.why = [{ what: 'first', by: 1 }]; good.splice(1, 0, dawn); good.rest = good.rest.filter(function (t) { return t.sig !== dawn.sig || t.first !== dawn.first; }); }
+        }
+      }
       return { R: R, T: T, bus: good, tuk: tuk.filter(helps), walk: all };
     }
     // The buses of a trip you're on, timed again. When none of its changes can be counted on any more, the gamble is still better than "no more buses",
@@ -286,6 +295,10 @@
     }
     // was: as last shown, so that it doesn't come and go.
     function likely(b, o, was) { if (b) b.likely = o.arrive - b.arrive >= 8 && b.p >= (was && was.bonus && was.bonus.likely ? 0.42 : 0.5); return b; }
+    // A warning about a change you only come to if the likely earlier bus is missed: with both chances under 8 in 100 it isn't worth a third time on the card.
+    function hush(o) {
+      if (o.bonus && o.bonus.likely) busLegs(o.legs).forEach(function (l, i) { if (i >= o.bonus.n && l.risk && (1 - o.bonus.p) * l.risk.p < 0.08) l.risk.tight = l.risk.unseen = false; });
+    }
     function ahead_(b, n) { return b ? Object.assign(b, { n: b.n + n }) : null; }          // counted from the first bus of the whole trip
     // The trip with its other departures: later ones worth waiting for (nothing leaving later gets there as soon), a safer one
     // before it if this one has a change you could miss, and whether anything later gets you there today at all.
@@ -318,6 +331,7 @@
       // Likelier than not, both times are said (3:32 to 4:04); else the earlier one is only a maybe. To be there by a set time, being early is no use.
       o.bonus = o.transfers && R.q.by == null ? likely(bonusOf(R, o.shape, x), o, was) : null;
       o.trip.likely = o.bonus && o.bonus.likely ? o.bonus.arrive : null;
+      hush(o);
       // There by the time you gave, but not by much: a bus running late, as they do now and then, would make you late too.
       var z = x.way, left = R.q.by != null ? R.q.by - o.arrive : 99;
       while (z.off.way) z = z.off.way;
@@ -330,7 +344,7 @@
     function reasons(res) {
       var top = res.all[0];
       res.all.forEach(function (o, i) {
-        o.why = !i || !o.trip || !top.trip || o.gone || top.gone ? [] : (o.kinds || []).map(function (k) { return { what: k, by: E.gain(k, o.trip, top.trip) }; }).filter(function (y) { return y.by > 0; });
+        o.why = !i || !o.trip || !top.trip || o.gone || top.gone ? [] : (o.kinds || []).map(function (k) { return { what: k, by: k === 'first' ? top.arrive - o.arrive : E.gain(k, o.trip, top.trip) }; }).filter(function (y) { return y.by > 0; });
         if (o.kind === 'tuk' && !o.why.length && top.kind === 'bus' && !o.gone && !top.gone) o.why = tukWhy(o, top);
       });
     }
@@ -412,8 +426,8 @@
         trips.forEach(function (t) {
           var ids = t.legs.filter(function (l) { return l.type === 'bus'; }).map(function (l) { return l.bus.id; });      // the very buses it was chosen with
           var list = E.again(R, t.shape, null, function (n, b) { return b.id === ids[n]; }), x = list.filter(function (a) { return a.call.b === t.first; })[0] || list[0];
-          // (The one to leave with is the engine's, even if a later one promises the same arrival: of 803 such pairs on real buses the later start got there
-          // 5 minutes later or more in 22%, by over an hour on average. An early start catches connections nobody could promise.)
+          // (The one to leave with is the engine's, even if a later one promises the same arrival: of 789 such pairs on real buses the later start got there
+          // 5 minutes later or more in 17%, by 45 minutes on average. An early start catches connections nobody could promise.)
           if (x) res.all.push(Object.assign(dress(R, x, list, from, to, kind), { extra: !!extra, clear: !!t.clear, kinds: kind === 'tuk' ? [R.q.by != null ? 'later' : 'sooner'] : (t.why || []).map(function (y) { return y.what; }) }));
         });
       }
@@ -668,6 +682,7 @@
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(busLegs(o.legs)[at.leg])) }), v = r.v;
       v.legs[0] = Object.assign({}, o.legs[r.at], { arr: v.legs[0].arr, dep: Math.min(o.legs[r.at].dep, Math.floor(w.now)), on: true, source: b.source, bus: v.legs[0].bus });
       Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, done: false, gone: false, going: false, moved: null, last: false, later: [], safer: null, hurry: null, doubt: null, offer: null, bonus: ahead_(likely(bonusOf(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, x, b.id), v, o), at.leg) });
+      hush(o);
       // A clearly better way on from this bus, if there is one now, and no more of a gamble. Offered, never imposed.
       if (best && best.sig !== x.sig && x.cost - best.cost >= 5 && end(x) - end(best) >= 5 && worst(E.write(R, best)) <= Math.max(CALM, worst(E.write(R, x)))) o.offer = view(R, best, o.from, o.to, o.kind);
     }
@@ -699,6 +714,7 @@
       if (!x) { if (!o.gone) o.moved = moved; o.gone = true; o.doubt = null; return; }
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(next)) });
       Object.assign(o, { whole: L, riding: null, waiting: at.leg, offer: null, legs: r.legs.concat(r.v.legs), arrive: r.v.arrive, mins: r.v.arrive - o.leave, gone: false, going: false, moved: moved, last: false, later: [], safer: null, hurry: null, doubt: r.v.doubt && (here.min || r.v.doubt.unseen) ? r.v.doubt : null, bonus: ahead_(likely(bonusOf(R, { access: here, legs: L.legs.slice(at.leg), egress: L.egress }, x), r.v, o), at.leg) });
+      hush(o);
     }
 
     // Take the better way on: the trip becomes that one from this bus.

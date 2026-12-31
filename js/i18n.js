@@ -14,6 +14,7 @@
   var D = {};
 
   D.en = {
+    "why.first": "First of the day",
     "bonus.headLikely": "{arrive} if you catch an earlier {route} at {stop}, {late} if not",
     "bonus.cardLikely": "{arrive} if you catch an earlier {route}, {late} if not",
     "bonus.step": "There may still be a {route} at {time}. Take it if there is: you'd arrive about {arrive}.",
@@ -465,6 +466,7 @@
   };
 
   D.si = {
+    "why.first": "දවසේ පළමු ගමන",
     "bonus.headLikely": "{stop} හිදී කලින් {route} බසයක් අල්ලාගත හොත් {arrive}, නැත්නම් {late}",
     "bonus.cardLikely": "කලින් {route} බසයක් අල්ලාගත හොත් {arrive}, නැත්නම් {late}",
     "bonus.step": "{time} ට {route} බසයක් තවමත් තිබිය හැක. තිබුණොත් එහි නගින්න: ළඟා වන්නේ {arrive} පමණ.",
@@ -925,6 +927,7 @@
   };
 
   D.ta = {
+    "why.first": "நாளின் முதல் பயணம்",
     "bonus.headLikely": "{stop} இல் முந்தைய {route} கிடைத்தால் {arrive}, இல்லையெனில் {late}",
     "bonus.cardLikely": "முந்தைய {route} கிடைத்தால் {arrive}, இல்லையெனில் {late}",
     "bonus.step": "{time}க்கு ஒரு {route} இன்னும் இருக்கலாம். இருந்தால் அதில் ஏறுங்கள்: சுமார் {arrive}க்குச் சேர்வீர்கள்.",

@@ -1664,6 +1664,7 @@
     if (!w) return '';
     if (w.what === 'sooner') return t('why.sooner', { time: mins(w.by) });
     if (w.what === 'later') return t('why.later', { time: mins(w.by) });
+    if (w.what === 'first') return t('why.first');
     if (w.what === 'changes') return t(o.transfers ? 'why.fewer' : 'why.direct');
     if (w.what === 'walk') return t('why.walk', { dist: fmtDist(w.by) });
     if (w.what === 'cheaper') return t('why.cheaper', { fare: fmtFare(Math.round(w.by)) });
