@@ -1051,9 +1051,7 @@
   function retime() {
     if (S.when && whenPast(S.when)) { S.when = null; syncWhen(); }
     if (!S.result || !TR || (S.view !== 'results' && S.view !== 'detail') || renew()) return;
-    // Just pulled away from the stop, a reading short of being sure you're on the bus: not the moment to say you've missed it.
-    if (S.view === 'detail' && Object.keys(S.me).some(function (k) { var s = S.me[k]; return k.indexOf(S.sel + ':') === 0 && !s.on && !s.done && ((s.since && Date.now() - s.since < 100000) || (s.with && Date.now() - s.with.t < 5 * 60 * 1000)); })) return;
-    if (S.view === 'detail' && withOwnBus()) return;
+    if (S.view === 'detail' && boarding()) return;
     try { TR.retime(S.result, S.view === 'detail' ? progress() : S.trip && S.trip.result === S.result ? onTrip(progress) : null, undefined, S.view === 'detail' ? S.sel : null); } catch (e) {
       // Times that can't be brought up to date mustn't stand there as if they were: a fresh answer instead.
       console.error(e);
@@ -2915,6 +2913,15 @@
     return b && b.dir && b.place && !b.wrongWay ? b : null;
   }
   // The open trip's own bus was right beside you at its last report, and you're past the stop together: a moment more and it's certain you're on it.
+  // Just pulled away from the stop, a reading or two short of being sure you're on the bus: not the moment to say you've missed it. It never waits once
+  // you're known to be on it, and never longer than 3 minutes, whatever the reason: the times must go on.
+  var held = 0;
+  function boarding() {
+    var mine = Object.keys(S.me).filter(function (k) { return k.indexOf(S.sel + ':') === 0; }).map(function (k) { return S.me[k]; });
+    var wait = !mine.some(function (s) { return s.on; }) && (withOwnBus() || mine.some(function (s) { return !s.done && ((s.since && Date.now() - s.since < 100000) || (s.with && Date.now() - s.with.t < 5 * 60 * 1000)); }));
+    held = wait ? held || Date.now() : 0;
+    return wait && Date.now() - held < 3 * 60 * 1000;
+  }
   function withOwnBus() {
     var o = S.result && S.result.all[S.sel], leg = o && !o.direct && !o.gone && o.riding == null && o.waiting == null && !S.result.when ? firstBus(o) : null, b = leg && o.first && busByReg(o.first.reg), c = b && beside[b.bus_id];
     var a = c && Date.now() - c.t < 75000 && !notBus[b.bus_id] && !S.notOn[S.sel + ':0'] ? meAlong(leg) : null;
