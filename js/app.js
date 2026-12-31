@@ -1185,7 +1185,7 @@
     return (window.METRO_DATA.notices || []).filter(function (n) { return n.keys.indexOf(key) >= 0 && i <= n.board && ms >= n.from && ms < n.to; })[0] || null;
   }
   function noticeCard(n) {
-    return n ? h('div', { class: 'live-note' }, icon('info'), h('div', null, h('span', { text: n[I.lang] || n.en }), ' ', h('a', { href: n.url, target: '_blank', rel: 'noopener' }, t('note.source')))) : null;
+    return n ? h('div', { class: 'live-note' }, icon('info'), h('div', null, h('span', { text: n[I.lang] || n.en }), n.url ? ' ' : null, n.url ? h('a', { href: n.url, target: '_blank', rel: 'noopener' }, t('note.source')) : null)) : null;
   }
   function tripNotice(trips) {
     var base = S.result.when ? S.result.when.day : TT.dayStart(Date.now()), found = null;
@@ -2091,7 +2091,7 @@
       var head = h('button', { class: 'st-btn', type: 'button', 'aria-expanded': String(open), 'aria-controls': id, onClick: toggler(id, more) },
         h('span', { class: 'st-line' }, leg.on ? tx('step.riding', { route: badge(leg.routeId) }) : tx('step.on', { route: badge(leg.routeId), to: legTo(leg) })), icon('expand_more'));
       var soonest = !past && !leg.on && !ol.querySelector('.next');
-      step('on' + (past ? ' past' : leg.on ? ' now' : soonest ? ' next' : ''), leg.color, leg.on ? null : anyMinute(leg) && leg.due < S.result.now - 2 ? leg.due : when[idx].dep, head, [
+      step('on' + (past ? ' past' : leg.on ? ' now' : soonest ? ' next' : ''), leg.color, leg.on ? null : anyMinute(leg) && leg.due < S.result.now - 2 && !(idx && !past && when[idx - 1].arr > leg.due) ? leg.due : when[idx].dep, head, [      // a late bus's own time, unless you only get there after it
         leg.on ? null : sub([t('stops', { n: stops }), past ? null : mins(leg.arr - leg.dep), fmtFare(leg.fare)].filter(Boolean).join(', ')),
         past ? null : statusLine(leg, idx, key)
       ], more);

@@ -73,6 +73,11 @@
         var i = net.lines[key] ? net.lines[key].stops.indexOf(id) : -1;
         if (i >= 0) w.forEach(function (b) { var ms = day + b.t[i] * MIN; if (b.key === key && b.t[i] != null && ms >= n.from && ms < n.to) (b.out = b.out || {})[i] = true; });
       }); }); });
+      // And what the way round costs: so many minutes more from that stop on, for buses that still have it before them.
+      (D.notices || []).forEach(function (n) { if (n.slow) w.forEach(function (b) {
+        var i = n.slow.at, ms = day + b.t[i] * MIN;
+        if (n.keys.indexOf(b.key) >= 0 && b.from <= i && b.t[i] != null && ms >= n.from && ms < n.to) for (; i < b.t.length; i++) b.t[i] += n.slow.min;
+      }); });
       return w;
     }
 

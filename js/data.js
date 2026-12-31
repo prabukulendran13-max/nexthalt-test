@@ -10,6 +10,11 @@ window.METRO_DATA = {"version":"2026-12-28","source":"Lanka Metro public network
 window.METRO_DATA.notices = [
   { keys: ['CM08:rev'], board: 3, skip: ['KTP115'], from: Date.UTC(2026, 11, 31, 11, 30), to: Date.UTC(2026, 11, 31, 21, 30), url: 'https://adaderana.lk/news/253831',
     en: 'From 5 pm tonight police turn traffic leaving Fort off Galle Face Road. The CM08 goes round by another road there and doesn\'t stop at One Galle Face. Get on or off at Crescat Boulevard or Lotus Road.',
-    si: 'අද සවස 5 සිට කොටුවෙන් පිටවන වාහන ගාලු මුවදොර පාරෙන් ඉවතට පොලිසිය හරවා යවයි. CM08 බසය එහිදී වෙනත් පාරකින් යන අතර One Galle Face හි නතර නොවේ. Crescat Boulevard හෝ Lotus Road හිදී නඟින්න හෝ බසින්න.',
-    ta: 'இன்று மாலை 5 மணி முதல் கோட்டையிலிருந்து வெளியேறும் வாகனங்களை காவல்துறை காலி முகத்திடல் வீதியிலிருந்து திருப்பிவிடுகிறது. CM08 அங்கு வேறு வீதியால் செல்கிறது; One Galle Face இல் நிற்காது. Crescat Boulevard அல்லது Lotus Road இல் ஏறவும் அல்லது இறங்கவும்.' }
+    si: 'අද සවස 5 සිට කොටුවෙන් පිටවන වාහන ගාලු මුවදොර පාරෙන් ඉවතට පොලිසිය හරවා යවයි. CM08 බසය එහිදී වෙනත් පාරකින් යන අතර One Galle Face හි නතර නොවේ. ක්‍රෙස්කැට් බුලවාඩ් හෝ ලෝටස් පාර හිදී නඟින්න හෝ බසින්න.',
+    ta: 'இன்று மாலை 5 மணி முதல் கோட்டையிலிருந்து வெளியேறும் வாகனங்களை காவல்துறை காலி முகத்திடல் வீதியிலிருந்து திருப்பிவிடுகிறது. CM08 அங்கு வேறு வீதியால் செல்கிறது; One Galle Face இல் நிற்காது. Crescat Boulevard அல்லது லோட்டஸ் வீதி இல் ஏறவும் அல்லது இறங்கவும்.' },
+  // Seen on both buses since 5:36 pm on 31 Dec 2026 (nearest 180 m from Lotus Road, 18 minutes from Galle Face to Fort instead of 9). slow: minutes more from that stop on.
+  { keys: ['CM08:fwd'], board: 26, skip: ['KTP485'], slow: { at: 26, min: 8 }, from: Date.UTC(2026, 11, 31, 12, 0), to: Date.UTC(2026, 11, 31, 21, 30),
+    en: 'Tonight the CM08 to Pettah takes another road after One Galle Face and doesn\'t stop at Lotus Road. It takes about 8 minutes longer there. Get off at One Galle Face or Colombo Fort.',
+    si: 'අද රාත්‍රියේ පිටකොටුව දක්වා යන CM08 බසය One Galle Face පසු කර වෙනත් පාරකින් යන අතර ලෝටස් පාර හි නතර නොවේ. එහිදී විනාඩි 8ක් පමණ වැඩිපුර ගත වේ. One Galle Face හෝ කොළඹ කොටුව හිදී බසින්න.',
+    ta: 'இன்றிரவு புறக்கோட்டை செல்லும் CM08, One Galle Face இற்குப் பின் வேறு வீதியால் செல்கிறது; லோட்டஸ் வீதி இல் நிற்காது. அங்கு சுமார் 8 நிமிடங்கள் கூடுதலாகும். One Galle Face அல்லது கொழும்பு கோட்டை இல் இறங்கவும்.' }
 ];
