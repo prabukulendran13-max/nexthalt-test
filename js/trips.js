@@ -690,16 +690,20 @@
     }
     function worst(t) { return t.risks.reduce(function (a, r) { return Math.max(a, r.p * Math.max(0, later(r, t))); }, 0); }
 
+    function aboardIt(o, at) {
+      if (o.done || o.riding !== at.leg) { o.done = false; o.riding = at.leg; o.waiting = null; o.legs = behind(o.legs); busLegs(o.legs)[at.leg].on = true; }
+    }
     // On a bus: the rest of the trip, planned from that bus.
     function onward(o, w, at) {
       var L = o.whole || o.shape, b = w.filter(function (x) { return at.bus ? x.reg === at.bus && x.key === at.key : x.id === 'you'; })[0];
       if (!b || b.t[L.legs[at.leg].j] == null) {                   // beyond your stop: no times any more, but you're on it
-        if (o.done || o.riding !== at.leg) { o.done = false; o.riding = at.leg; o.waiting = null; o.legs = behind(o.legs); busLegs(o.legs)[at.leg].on = true; }
+        aboardIt(o, at);
         return;
       }
       var R = E.search(net, w, ask(o.to, w, [], near(o.to, true, 2), { aboard: { bus: b.id, i: b.from } }));
       var x = onwards(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, b.id, shownIn(o, at.leg))[0], best = R.trips[0];
-      if (!x) return;
+      // No way on from it that can be counted on any more (the next bus has just left): you're still on it. Without this a page loaded again said "Be at the stop now".
+      if (!x) { aboardIt(o, at); return; }
       var r = rest(o, R, x, { legs: o.legs.slice(o.legs.indexOf(busLegs(o.legs)[at.leg])) }), v = r.v;
       v.legs[0] = Object.assign({}, o.legs[r.at], { arr: v.legs[0].arr, dep: Math.min(o.legs[r.at].dep, Math.floor(w.now)), on: true, source: b.source, bus: v.legs[0].bus });
       Object.assign(o, { whole: L, riding: at.leg, waiting: null, legs: r.legs.concat(v.legs), arrive: v.arrive, mins: v.arrive - o.leave, done: false, gone: false, going: false, moved: null, last: false, later: [], safer: null, hurry: null, doubt: null, offer: null, bonus: ahead_(likely(bonusOf(R, { access: null, legs: L.legs.slice(at.leg), egress: L.egress }, x, b.id), v, o), at.leg) });
