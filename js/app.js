@@ -1157,10 +1157,10 @@
     el.start = function () { quiet = true; el.scrollTop = raw * ROW; mark(); };
     return el;
   }
-  // Leave now, today or tomorrow, and a clock to roll. The button says in words what you'll get.
+  // Leave now, today or tomorrow; to leave then or to be there by then (the owner's wish, 1 Jan 2027); and a clock to roll. The button says in words what you'll get.
   function openWhen() {
     var form = $('#when-form'), was = S.result && S.view !== 'home' ? S.result.when : S.when, today = midnight(), next = function () { return (Math.floor(minuteNow() / 5) + 1) * 5 % 1440; };
-    var mode = !was ? 'now' : was.day <= today ? 'today' : 'tomorrow', rolled = !!was, min = was && !was.first ? was.min : was ? 480 : next();
+    var mode = !was ? 'now' : was.day <= today ? 'today' : 'tomorrow', by = !!(was && was.by), rolled = !!was, min = was && !was.first ? was.min : was ? 480 : next();
     var H = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(String), MM = [], half = [t('time.am', { time: '' }).trim(), t('time.pm', { time: '' }).trim()], i;
     for (i = 0; i < 60; i += 5) MM.push(('0' + i).slice(-2));
     min = Math.round(min / 5) * 5 % 1440;
@@ -1176,22 +1176,25 @@
       if (x === 'tomorrow' && !rolled) turnTo(480);                  // most people mean the morning
       say();
     }
-    function when() { return mode === 'now' ? null : { day: mode === 'today' ? today : today + DAY_MS, min: min }; }
+    function when() { return mode === 'now' ? null : { day: mode === 'today' ? today : today + DAY_MS, min: min, by: by }; }
     var seg = h('div', { class: 'seg', role: 'group', 'aria-label': t('when.day') }, [['now', t('when.now')], ['today', t('day.today')], ['tomorrow', t('day.tomorrow')]].map(function (x) { return h('button', { type: 'button', 'data-mode': x[0], onClick: function () { choose(x[0]); } }, x[1]); }));
     var go = h('button', { type: 'submit', class: 'btn primary block when-go1' }), dials = h('div', { class: 'dials' }, dh, h('span', { class: 'dial-colon', 'aria-hidden': 'true', text: ':' }), dm, dp);
+    var kind = h('div', { class: 'seg small', role: 'group' }, [[false, t('when.leave')], [true, t('when.by')]].map(function (x) { return h('button', { type: 'button', 'data-by': String(x[0]), onClick: function () { by = x[0]; if (mode === 'now') choose('today'); else say(); } }, x[1]); }));
     function say() {
       var w = when();
+      if (!w) by = false;                                            // "now" is always about leaving
+      [].forEach.call(kind.children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-by') === String(by))); });
       [].forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === mode)); });
       dials.classList.toggle('off', mode === 'now');
-      go.textContent = !w ? t('when.now') : t('when.go', { day: dayWord(w.day, true), time: clockNow(w.min) });
+      go.textContent = !w ? t('when.now') : t(by ? 'when.arriveBy' : 'when.go', { day: dayWord(w.day, true), time: clockNow(w.min) });
     }
     form.textContent = '';
-    append(form, [seg, dials, go]);
+    append(form, [seg, kind, dials, go]);
     form.onsubmit = function (e) {
       e.preventDefault();
       var w = S.when = when();
       closeDialog($('#when'));
-      track('when', { mode: w ? 'leave' : 'now', days: w ? Math.round((w.day - today) / DAY_MS) : 0 });
+      track('when', { mode: !w ? 'now' : w.by ? 'by' : 'leave', days: w ? Math.round((w.day - today) / DAY_MS) : 0 });
       syncWhen();
       if (S.from && S.to) runPlan();
     };
