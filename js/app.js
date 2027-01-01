@@ -532,8 +532,8 @@
 
   function popupActions(point) {
     return h('div', { class: 'acts' },
-      h('button', { class: 'chip-btn', type: 'button', onClick: function () { setPoint('from', point); G.iw.close(); } }, icon('trip_origin'), t('pop.fromHere')),
-      h('button', { class: 'chip-btn', type: 'button', onClick: function () { setPoint('to', point); G.iw.close(); } }, icon('location_on'), t('pop.toHere')));
+      h('button', { class: 'chip-btn', type: 'button', onClick: function () { setPoint('from', point); if (G.iw) G.iw.close(); } }, icon('trip_origin'), t('pop.fromHere')),
+      h('button', { class: 'chip-btn', type: 'button', onClick: function () { setPoint('to', point); if (G.iw) G.iw.close(); } }, icon('location_on'), t('pop.toHere')));
   }
 
   function openPointPopup(p) {
@@ -1144,39 +1144,67 @@
     if (S.from && S.to) row.appendChild(h('button', { class: 'btn primary', type: 'button', onClick: runPlan }, t('when.show')));      // back from the list, with both places still there
   }
 
-  // One sheet, nothing to type: a day, an hour, a quarter; then the button says what it does. Same chips as the stop page's days.
+  // A dial to roll with a finger, like the alarm's on a phone; a tap on a number or the arrow keys do it too. round: it goes on and on.
+  // onTurn(index, laps): laps is how many times it went past its end, one way or the other (11 to 12 makes am pm).
+  function dial(items, index, label, round, onTurn) {
+    var ROW = 44, n = items.length, copies = round ? 7 : 1, mid = Math.floor(copies / 2) * n, raw = mid + index, idle = 0, quiet = true;
+    var el = h('div', { class: 'dial', tabindex: '0', role: 'spinbutton', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': n - 1 });
+    for (var c = 0; c < copies; c++) items.forEach(function (x, i) { var k = c * n + i; el.appendChild(h('div', { class: 'dial-i', 'aria-hidden': 'true', text: x, onClick: function () { roll(k); } })); });
+    function mark() { [].forEach.call(el.children, function (x, k) { x.classList.toggle('on', k === raw); }); el.setAttribute('aria-valuenow', raw % n); el.setAttribute('aria-valuetext', items[raw % n]); }
+    function roll(k) { el.scrollTo({ top: Math.max(0, Math.min(n * copies - 1, k)) * ROW, behavior: 'smooth' }); }
+    el.addEventListener('scroll', function () {
+      var k = Math.max(0, Math.min(n * copies - 1, Math.round(el.scrollTop / ROW)));
+      if (k !== raw) { var laps = Math.floor(k / n) - Math.floor(raw / n); raw = k; mark(); if (!quiet) onTurn(raw % n, laps); }
+      clearTimeout(idle);
+      idle = setTimeout(function () { quiet = false; if (round && Math.floor(raw / n) !== Math.floor(copies / 2)) { raw = mid + raw % n; el.scrollTop = raw * ROW; mark(); } }, 140);
+    });
+    el.addEventListener('keydown', function (e) { var d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (d) { e.preventDefault(); quiet = false; roll(raw + d); } });
+    ['pointerdown', 'wheel', 'touchstart'].forEach(function (x) { el.addEventListener(x, function () { quiet = false; }, { passive: true }); });
+    el.set = function (i) { if (raw % n === i) return; quiet = true; raw = mid + i; el.scrollTop = raw * ROW; mark(); };
+    el.start = function () { quiet = true; el.scrollTop = raw * ROW; mark(); };
+    return el;
+  }
+  // Leave now, today or tomorrow, and a clock to roll. The button says in words what you'll get.
   function openWhen() {
-    var form = $('#when-form'), was = S.result && S.view !== 'home' ? S.result.when : S.when, today = midnight(), next = (Math.floor(minuteNow() / 15) + 1) * 15;
-    // Late in the evening most people mean the morning.
-    var pick = was && !was.first ? { day: was.day, min: was.min } : next >= 21 * 60 || (was && was.first) ? { day: was ? was.day : today + DAY_MS, min: 8 * 60 } : { day: today, min: Math.max(next, 5 * 60) };
-    function gone(m) { return pick.day === today && m <= minuteNow(); }
-    function go(w) {
-      S.when = w;
+    var form = $('#when-form'), was = S.result && S.view !== 'home' ? S.result.when : S.when, today = midnight(), next = function () { return (Math.floor(minuteNow() / 5) + 1) * 5 % 1440; };
+    var mode = !was ? 'now' : was.day <= today ? 'today' : 'tomorrow', rolled = !!was, min = was && !was.first ? was.min : was ? 480 : next();
+    var H = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(String), MM = [], half = [t('time.am', { time: '' }).trim(), t('time.pm', { time: '' }).trim()], i;
+    for (i = 0; i < 60; i += 5) MM.push(('0' + i).slice(-2));
+    min = Math.round(min / 5) * 5 % 1440;
+    var dh = dial(H, Math.floor(min / 60) % 12, t('when.hour'), true, function (x, laps) { var pm = min >= 720; if (laps % 2) pm = !pm; take((x + (pm ? 12 : 0)) * 60 + min % 60); });
+    var dm = dial(MM, min % 60 / 5, t('when.minute'), true, function (x) { take(Math.floor(min / 60) * 60 + x * 5); });
+    var dp = dial(half, min >= 720 ? 1 : 0, t('when.half'), false, function (x) { take(min % 720 + x * 720); });
+    // A time that has gone by today is meant for tomorrow, as with an alarm.
+    function take(m) { min = m; rolled = true; if (mode === 'now') mode = 'today'; if (mode === 'today' && min <= minuteNow()) mode = 'tomorrow'; say(); }
+    function turnTo(m) { min = m; dh.set(Math.floor(min / 60) % 12); dm.set(min % 60 / 5); dp.set(min >= 720 ? 1 : 0); }
+    function choose(x) {
+      mode = x;
+      if (x === 'today' && min <= minuteNow()) turnTo(next());
+      if (x === 'tomorrow' && !rolled) turnTo(480);                  // most people mean the morning
+      say();
+    }
+    function when() { return mode === 'now' ? null : { day: mode === 'today' ? today : today + DAY_MS, min: min }; }
+    var seg = h('div', { class: 'seg', role: 'group', 'aria-label': t('when.day') }, [['now', t('when.now')], ['today', t('day.today')], ['tomorrow', t('day.tomorrow')]].map(function (x) { return h('button', { type: 'button', 'data-mode': x[0], onClick: function () { choose(x[0]); } }, x[1]); }));
+    var go = h('button', { type: 'submit', class: 'btn primary block when-go1' }), dials = h('div', { class: 'dials' }, dh, h('span', { class: 'dial-colon', 'aria-hidden': 'true', text: ':' }), dm, dp);
+    function say() {
+      var w = when();
+      [].forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === mode)); });
+      dials.classList.toggle('off', mode === 'now');
+      go.textContent = !w ? t('when.now') : t('when.go', { day: dayWord(w.day, true), time: clockNow(w.min) });
+    }
+    form.textContent = '';
+    append(form, [seg, dials, go]);
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      var w = S.when = when();
       closeDialog($('#when'));
-      track('when', { mode: !w ? 'now' : w.by ? 'by' : 'leave', days: w ? Math.round((w.day - today) / DAY_MS) : 0 });
+      track('when', { mode: w ? 'leave' : 'now', days: w ? Math.round((w.day - today) / DAY_MS) : 0 });
       syncWhen();
       if (S.from && S.to) runPlan();
-    }
-    function at(by) { return function () { go({ day: pick.day, min: pick.min, by: by }); }; }
-    function chip(cls, label, on, off, tap) { return h('button', { type: 'button', class: cls, 'aria-pressed': String(on), disabled: off, onClick: function () { tap(); draw(); } }, label); }
-    function draw(first) {
-      var keep = form.contains(document.activeElement) ? [].indexOf.call(form.querySelectorAll('button'), document.activeElement) : -1, left = first ? 0 : form.querySelector('.day-row').scrollLeft;
-      if (gone(pick.min)) pick.min = Math.max(next, 5 * 60);
-      var hour = Math.floor(pick.min / 60), quarter = pick.min % 60, time = clockNow(pick.min), hours = [], days = [0, 1, 2, 3, 4, 5, 6].map(function (n) { return today + n * DAY_MS; });
-      for (var i = 5; i <= 22; i++) hours.push(i);
-      form.textContent = '';
-      append(form, [
-        h('button', { type: 'button', class: 'btn block when-now', onClick: function () { go(null); } }, was ? null : icon('check'), t('when.now')),
-        h('div', { class: 'day-row', role: 'group', 'aria-label': t('when.day') }, days.map(function (d) { return chip('day-chip', dayWord(d), d === pick.day, false, function () { pick.day = d; }); })),
-        h('div', { class: 'hour-grid', role: 'group', 'aria-label': t('when.time') }, hours.map(function (x) { return chip('', t(x < 12 ? 'time.am' : 'time.pm', { time: x % 12 || 12 }), x === hour, gone(x * 60 + 45), function () { pick.min = x * 60; if (gone(pick.min)) pick.min = next; }); })),
-        h('div', { class: 'min-row', role: 'group', 'aria-label': t('when.time') }, [0, 15, 30, 45].map(function (x) { return chip('', (hour % 12 || 12) + ':' + ('0' + x).slice(-2), x === quarter, gone(hour * 60 + x), function () { pick.min = hour * 60 + x; }); })),
-        h('div', { class: 'when-go' }, h('button', { type: 'button', class: 'btn primary', onClick: at(true) }, h('small', { text: t('when.by') }), h('b', { text: time })), h('button', { type: 'submit', class: 'btn primary' }, h('small', { text: t('when.leave') }), h('b', { text: time })))]);
-      form.querySelector('.day-row').scrollLeft = left;
-      if (keep >= 0) form.querySelectorAll('button')[keep].focus({ preventScroll: true });
-    }
-    form.onsubmit = function (e) { e.preventDefault(); at(false)(); };
-    draw(true);
-    openDialog($('#when'), '.day-chip[aria-pressed=true]');
+    };
+    openDialog($('#when'), '[data-mode=' + mode + ']');
+    [dh, dm, dp].forEach(function (d) { d.start(); });
+    say();
   }
 
   // Said once above the list when it isn't for the moment you asked for, or that day's buses aren't settled yet.
@@ -1463,14 +1491,8 @@
         // The ends, then the places on the way, as on the board of the bus: that's how you tell whether it's yours.
         return h('li', null, h('button', { class: 'route-item', type: 'button', onClick: function () { openRoute(r.id); } },
           badge(r.id, { lg: true }),
-          h('div', { class: 'ri-text' }, h('div', { class: 'ri-name', text: routeName(r.id) }), h('div', { class: 'ri-sub', text: r.until && TT.dayName(TT.dayStart(Date.now())) > r.until ? t('route.ended', { date: fmtDate(r.until) }) : t('via.' + r.id) })),
-          icon('chevron_right', 'go')));
-      }), (window.METRO_DATA.suspended || []).map(function (r) {
-        // Suspended by Lanka Metro: named here so people know, but not in trips, search or the map.
-        return h('li', { class: 'route-item off' }, h('span', { class: 'badge lg', text: r.id }),
-          h('div', { class: 'ri-text' },
-            h('div', { class: 'ri-name', text: I.has('route.' + r.id) ? t('route.' + r.id) : r.name }),
-            h('div', { class: 'ri-sub', text: t('home.suspended', { date: fmtDate(r.since) }) })));
+          h('div', { class: 'ri-text' }, h('div', { class: 'ri-name', text: routeName(r.id) }), h('div', { class: 'ri-sub', text: r.until && TT.dayName(TT.dayStart(Date.now())) > r.until && TT.count(r.id, 0) === 0 ? t('route.ended', { date: fmtDate(r.until) }) : t('via.' + r.id) })),
+          fillLiveCount(h('span', { class: 'ri-live', 'data-live-route': r.id }))));
       })),
       h('p', { class: 'lead-note live-status', text: liveStatusText() }),
       h('p', { class: 'lead-note maker' }, tx('home.maker', { org: h('a', { href: ORG_URL, target: '_blank', rel: 'noopener', text: ORG }) }), h('span', { class: 'links' },
@@ -2297,10 +2319,7 @@
     append(body, [h('div', { class: 'detail-head' }, backBtn(t('common.back'), closeStop),
       h('div', { class: 'dh-text' }, h('div', { class: 'tl-line' }, s.line ? badge(s.line.split(':')[0]) : null, h('span', { class: 'tl-name', text: stopName(s.id) })),
         h('div', { class: 'dh-sub', text: s.line ? t('towards', { to: dirTo(s.line.split(':')[0], s.line.split(':')[1]) }) : t('stop.times') }))),
-      h('div', { class: 'day-row', role: 'group', 'aria-label': t('when.day') }, [0, 1, 2, 3, 4, 5, 6].map(function (n) {
-        var d = today + n * DAY_MS;
-        return h('button', { type: 'button', class: 'day-chip', 'aria-pressed': String(d === day), onClick: function () { s.asked = true; s.over = false; s.day = n ? d : null; renderPanel(); loadDay(); body.querySelector('.day-chip[aria-pressed="true"]').scrollIntoView({ block: 'nearest', inline: 'center' }); } }, dayWord(d));
-      }))]);
+      null]);
     function nextTimes(list) {
       return h('div', { class: 'sl-next' }, list.slice(0, 3).map(function (c) {
         var d = Math.floor(c.dep) - now;
@@ -2314,16 +2333,13 @@
     lines.forEach(function (x) { if (!told[x.route]) { told[x.route] = true; append(body, fewNote(x.route, Math.max(0, TR.daysTo({ day: day })), day)); } });
     if (isToday || s.over) lines.forEach(function (x) { append(body, noticeCard(lineNotice(x.key, x.pole, today))); });
     lines.forEach(function (x) {
-      var list = TR.calls(x.key, x.i, day).filter(function (c) { return !isToday || c.dep >= now; }), key = x.id, open = !!s.open[key];
+      var list = TR.calls(x.key, x.i, day).filter(function (c) { return !isToday || c.dep >= now; });
       if (list.length) any = true;
       if (TT.loose(x.route, Math.max(0, TR.daysTo({ day: day })))) loose = true;
       if (list.some(function (c) { return c.source === 'usual'; })) usual = true;
-      if (s.line && list.length > 3) { append(body, [isToday ? h('div', { class: 'stop-line' }, nextTimes(list)) : null, hours(list)]); return; }      // its name is at the top already
-      var head = h('div', { class: 'sl-top' }, badge(x.route), h('span', { class: 'sl-to', text: t('towards', { to: dirTo(x.route, x.dir) }) }), list.length > 3 ? icon(open ? 'expand_less' : 'expand_more', 'go') : null);
+      var head = h('div', { class: 'sl-top' }, badge(x.route), h('span', { class: 'sl-to', text: t('towards', { to: dirTo(x.route, x.dir) }) }), icon('chevron_right', 'go'));
       var times = list.length ? nextTimes(list) : h('div', { class: 'st-sub', text: t(isToday ? 'stop.noneLeft' : 'stop.none') });
-      var row = list.length > 3 ? h('button', { type: 'button', class: 'stop-line', 'aria-expanded': String(open), onClick: function () { s.open[key] = !open; updatePanel(); } }, head, times) : h('div', { class: 'stop-line' }, head, times);
-      append(body, row);
-      if (open && list.length > 3) append(body, hours(list));
+      append(body, h('button', { type: 'button', class: 'stop-line', onClick: function () { openRoute(x.route, x.dir, { tab: 'times', stop: x.pole }); } }, head, times));
     });
     if (!lines.length) append(body, h('div', { class: 'dep-note', text: t('stop.last') }));
     if (loose) append(body, h('div', { class: 'live-note' }, icon('info'), t('note.loose')));
@@ -2346,7 +2362,7 @@
     var dir = r.dirs[S.routeDir] ? S.routeDir : 'fwd', other = dir === 'fwd' ? 'rev' : 'fwd';
     var d = r.dirs[dir], ids = d.stops;
     var m = d.m.reduce(function (a, b) { return a + b; }, 0);
-    var sub = t('route.facts', { to: dirTo(r.id, dir), stops: t('stops', { n: ids.length }), dist: fmtDist(m) });
+    var sub = t('route.facts', { to: dirTo(r.id, dir), stops: t('stops', { n: ids.length }), dist: fmtDist(m) }), key = r.id + ':' + dir, tab = S.routeTab === 'times' ? 'times' : 'stops';
     append(body, [
       h('div', { class: 'detail-head' },
         backBtn(t('common.back'), closeRoute),
@@ -2354,24 +2370,54 @@
           h('div', { class: 'tl-line' }, badge(r.id, { lg: true, bus: true }), h('span', { class: 'tl-name', text: routeName(r.id) })),
           h('div', { class: 'dh-sub', text: sub }),
           live.byRoute[r.id] ? h('div', { class: 'live ok' }, liveDot(), t('route.liveNow', { n: live.byRoute[r.id] })) : null)),
-      r.dirs[other] ? h('div', { class: 'dir-toggle' }, h('button', {
-        class: 'chip-btn', type: 'button',
-        onClick: function () { S.routeDir = other; renderPanel(); refreshMap(); }
-      }, icon('swap_vert'), t('route.flip'))) : null,
-      noticeCard(lineNotice(r.id + ':' + dir, null, midnight())),
-      h('div', { class: 'section-head' }, h('h2', { text: t('route.stopsTitle', { to: dirTo(r.id, dir) }) })),
-      h('ol', { class: 'stop-list', style: '--c:' + r.color }, ids.map(function (id) {
-        // Other routes stopping within 80 m (either side of the road): where you can change.
-        var others = uniqueRoutes(servedNear(net.stops[id], 80)).filter(function (x) { return x !== r.id; });
-        return h('li', null, h('div', { class: 'sl-rail' }),
-          h('div', null, h('button', {
-            type: 'button', onClick: function () {
-              openStop(id, r.id + ':' + dir);
-            }
-          }, h('span', { class: 'sl-name', text: stopName(id) }), icon('chevron_right', 'go'), others.length ? h('div', { class: 'xfer' }, others.map(function (o) { return badge(o, { sm: true }); })) : null)));
+      h('div', { class: 'seg tabs', role: 'tablist' }, [['stops', t('route.tabStops')], ['times', t('route.tabTimes')]].map(function (x) {
+        return h('button', { type: 'button', role: 'tab', 'aria-selected': String(x[0] === tab), onClick: function () { S.routeTab = x[0]; renderPanel(); setSheet(x[0] === 'times' ? 'steps' : 'peek'); loadRoute(); } }, x[1]);
       })),
-      routeBuses(r)
+      r.dirs[other] ? h('button', { class: 'towards', type: 'button', 'aria-label': t('route.flip'), onClick: function () { S.routeDir = other; S.routeStop = S.timesAt = null; renderPanel(); refreshMap(); loadRoute(); } }, h('span', { text: t('towards', { to: dirTo(r.id, dir) }) }), icon('swap_vert')) : null,
+      noticeCard(lineNotice(key, null, midnight()))
     ]);
+    append(body, tab === 'times' ? routeTimes(r, dir, ids, key) : [h('p', { class: 'lead-note tap-stop', text: t('route.tapStop') }), routeStops(r, dir, ids, key), routeBuses(r)]);
+  }
+  // The stops in order. A tap opens one: when its next buses come, and from or to there.
+  function routeStops(r, dir, ids, key) {
+    var now = minuteNow();
+    return h('ol', { class: 'stop-list', style: '--c:' + r.color }, ids.map(function (id, i) {
+      // Other routes stopping within 80 m (either side of the road): where you can change.
+      var others = uniqueRoutes(servedNear(net.stops[id], 80)).filter(function (x) { return x !== r.id; }), open = S.routeStop === id, more = null;
+      if (open) {
+        var list = i === ids.length - 1 ? [] : TR.calls(key, i, midnight()).filter(function (c) { return c.dep >= now; }).slice(0, 3);
+        more = h('div', { class: 'rs-open' },
+          h('div', { class: 'rs-next' }, i === ids.length - 1 ? h('span', { class: 'st-sub', text: t('stop.last') }) : !list.length ? h('span', { class: 'st-sub', text: t('stop.noneLeft') }) : [h('span', { class: 'rs-title', text: t('route.nextHere') })].concat(list.map(function (c) {
+            var d = Math.floor(c.dep) - now;
+            return h('span', { class: 'rs-t' + (c.source === 'live' ? ' ok' : '') }, h('b', { text: c.any != null ? t('time.any') : d <= 0 ? t('time.now') : d <= 90 ? whole(mins(d)) : clockNow(c.dep) }), c.source === 'live' ? h('small', { text: t('word.live') }) : d <= 90 ? h('small', { text: clockNow(c.dep) }) : null);
+          }))),
+          popupActions({ lat: net.stops[id].lat, lng: net.stops[id].lng, name: stopName(id), stopId: id, station: stationOf[id] && stations[stationOf[id]] ? stations[stationOf[id]].key : null }));
+      }
+      return h('li', { class: open ? 'open' : null }, h('div', { class: 'sl-rail' }),
+        h('div', null, h('button', { type: 'button', 'aria-expanded': String(open), onClick: function () { S.routeStop = open ? null : id; updatePanel(); if (!open && G.ok) fitTo([{ lat: net.stops[id].lat, lng: net.stops[id].lng }]); } },
+          h('span', { class: 'sl-name', text: stopName(id) }), icon(open ? 'expand_less' : 'expand_more', 'go'), others.length ? h('div', { class: 'xfer' }, others.map(function (o) { return badge(o, { sm: true }); })) : null), more));
+    }));
+  }
+  // The timetable: which stop, which day, and a board as at a bus stand: the hour, then the minutes.
+  function routeTimes(r, dir, ids, key) {
+    var at = ids.indexOf(S.timesAt) >= 0 && ids.indexOf(S.timesAt) < ids.length - 1 ? S.timesAt : ids[0], i = ids.indexOf(at), today = midnight(), now = minuteNow(), isToday = !S.timesDay, day = isToday ? today : today + DAY_MS;
+    var list = TR.calls(key, i, day).filter(function (c) { return !isToday || c.dep >= now; });
+    function pick(label, items, on, tap) { return h('select', { 'aria-label': label, onChange: function (e) { tap(e.target.value); } }, items.map(function (x) { var o = h('option', { value: x[0], text: x[1] }); if (x[0] === on) o.selected = true; return o; })); }
+    return [
+      h('div', { class: 'tt-pick' },
+        pick(t('tt.stop'), ids.slice(0, -1).map(function (id) { return [id, stopName(id)]; }), at, function (v) { S.timesAt = v; updatePanel(); }),
+        pick(t('when.day'), [['0', t('day.today')], ['1', t('day.tomorrow')]], isToday ? '0' : '1', function (v) { S.timesDay = v === '1'; renderPanel(); loadRoute(); })),
+      h('p', { class: 'tt-say', text: t('tt.say', { route: r.id, to: dirTo(r.id, dir), stop: stopName(at) }) }),
+      list.length ? h('ul', { class: 'board' }, list.map(function (c, k) {
+        return h('li', { class: (c.source === 'live' ? 'ok' : '') + (isToday && !k ? ' first' : '') }, clockNow(c.dep), isToday && !k ? h('small', { text: t('tt.next') }) : null);
+      })) : h('div', { class: 'dep-note', text: t(isToday ? 'stop.noneLeft' : 'stop.none') }),
+      list.some(function (c) { return c.source === 'live'; }) ? h('p', { class: 'lead-note', text: t('stop.noteToday') }) : null,
+      list.some(function (c) { return c.source === 'usual'; }) ? h('p', { class: 'lead-note', text: t('stop.noteUsual') }) : null
+    ];
+  }
+  function loadRoute() {
+    var r = net.routes[S.route];
+    if (r) TT.load(r, S.timesDay ? 1 : 0).then(function () { if (S.view === 'route') updatePanel(); });
   }
 
   // Every tracked bus on the route, either direction, with what it's doing. Tap one to see it on the map.
@@ -2400,15 +2446,18 @@
     if (mobileMQ.matches) setSheet('min');
   }
 
-  function openRoute(id, dir) {
+  // o: { tab: 'times', stop }, to open it on its timetable.
+  function openRoute(id, dir, o) {
     track('route-page', { route: id });
     S.prevView = S.view === 'route' ? S.prevView : S.view;
     S.view = 'route'; S.route = id; S.routeDir = dir || 'fwd';
-    renderPanel(); setSheet('peek'); refreshMap();
+    S.routeTab = o && o.tab || 'stops'; S.timesAt = o && o.stop || null; S.routeStop = null; S.timesDay = false;
+    renderPanel(); setSheet(S.routeTab === 'times' ? 'steps' : 'peek'); refreshMap();
     body.scrollTop = 0;
+    loadRoute();
   }
   function closeRoute() {
-    S.view = S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : S.prevView === 'saved' ? 'saved' : 'home';
+    S.view = S.prevView === 'stop' && S.stop ? 'stop' : S.result && (S.prevView === 'results' || S.prevView === 'detail') ? S.prevView : S.prevView === 'saved' ? 'saved' : 'home';
     S.route = null;
     renderPanel(); refreshMap();
     if (S.view === 'home' && G.ok && !S.from && !S.to) fitToNetwork();
@@ -2526,6 +2575,7 @@
     live.count = live.buses ? live.buses.length : null;
     live.byRoute = {};
     (live.buses || []).forEach(function (b) { var id = routeByLmt[b.route_id].id; live.byRoute[id] = (live.byRoute[id] || 0) + 1; });
+    [].forEach.call(document.querySelectorAll('[data-live-route]'), fillLiveCount);
   }
 
   // Where a bus is on its road, for working out times: there now; a street or two beside it (a detour, a closed road); or, further off, where it was

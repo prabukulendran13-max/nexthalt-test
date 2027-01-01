@@ -889,3 +889,48 @@ body, .st-time, .th-r2, .th-later, .st-others, .more-ways, .menu-item, .menu-lan
 @media (max-width: 760px) { #toast { bottom: 88px; } }      /* above the bar at the bottom, never off the top of the screen */
 .th-bonus { margin-top: 4px; font-size: 14px; line-height: 1.45; color: var(--slate); }
 .st-sub.bonus { margin-top: 4px; }
+
+/* ---------- three choices side by side; tabs ---------- */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; border-radius: 12px; background: var(--canvas); }
+.seg button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--slate); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgba(30, 38, 51, .18); }
+.seg.small button { min-height: 40px; font-size: 15px; }
+.seg.tabs { margin: 12px 16px 0; }
+/* ---------- the clock to roll ---------- */
+#when-form { gap: 14px; }
+.dials { position: relative; display: flex; justify-content: center; align-items: center; gap: 2px; height: 220px; overflow: hidden; transition: opacity .15s; }
+.dials::before { content: ""; position: absolute; left: 0; right: 0; top: 88px; height: 44px; border-radius: 10px; background: var(--canvas); }
+.dials::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--paper), rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 62%, var(--paper)); }
+.dials.off { opacity: .38; }
+.dial { position: relative; width: 74px; height: 220px; padding: 88px 0; box-sizing: border-box; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; outline-offset: -3px; cursor: grab; touch-action: pan-y; }
+.dial::-webkit-scrollbar { display: none; }
+.dial-i { height: 44px; line-height: 46px; text-align: center; font-size: 22px; font-variant-numeric: tabular-nums; color: var(--slate); scroll-snap-align: center; user-select: none; }
+.dial-i.on { font-size: 25px; font-weight: 600; color: var(--ink); }
+.dial:last-child { margin-left: 10px; }
+:lang(en) .dial:last-child .dial-i { text-transform: uppercase; }
+.dial-colon { position: relative; width: 8px; text-align: center; font-size: 24px; font-weight: 600; line-height: 1; margin-top: -4px; }
+.when-go1 { min-height: 52px; font-size: 17px; }
+/* ---------- a route: its stops and its timetable ---------- */
+.towards { display: flex; align-items: center; gap: 10px; width: calc(100% - 32px); min-height: 44px; margin: 10px 16px 0; padding: 0 12px; border: 1px solid var(--slate-2); border-radius: var(--r-ctl); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
+.towards span:first-child { flex: 1; min-width: 0; }
+.tap-stop { margin: 14px 16px 0; }
+.stop-list li.open .sl-name { font-weight: 700; }
+.rs-open { padding: 2px 0 16px; }
+.rs-next { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 12px; }
+.rs-title { flex-basis: 100%; color: var(--slate); font-size: 14px; }
+.rs-t { display: inline-flex; align-items: baseline; gap: 6px; }
+.rs-t b { font-size: 20px; }
+.rs-t small { font-size: 14px; color: var(--slate); }
+.rs-t.ok small { color: var(--signal); font-weight: 700; }
+.stop-list .rs-open button { width: auto; padding: 0 14px; font-size: 15px; }
+.stop-list .rs-open .acts { display: flex; gap: 8px; }
+.stop-list .rs-open .chip-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border: 1px solid var(--slate-2); border-radius: var(--r-ctl); background: var(--paper); font-weight: 600; }
+.tt-pick { display: flex; gap: 8px; margin: 10px 16px 0; }
+.tt-pick select { min-width: 0; height: 48px; padding: 0 10px; border: 1px solid var(--slate-2); border-radius: var(--r-ctl); background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; }
+.tt-pick select:first-child { flex: 1; }
+.tt-say { margin: 18px 16px 8px; font-size: 16px; }
+.board { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 2px 8px; margin: 0 16px 10px; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.board li { display: flex; align-items: baseline; gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--mist); font-size: 17px; font-weight: 600; white-space: nowrap; }
+.board li.ok { color: var(--signal); }
+.board small { font-size: 13px; font-weight: 400; color: var(--slate); }
+.ri-name { text-wrap: balance; }
