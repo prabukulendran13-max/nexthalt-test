@@ -1428,8 +1428,25 @@
 
   /* ---------- home ---------- */
 
+  // The beta note at the top of the start page, as it was before the rebuild (the owner's wish, 1 Jan 2027: NextHalt is an internal Verite tool). Closed, it stays closed on this device.
+  var BETA_KEY = 'nexthalt.betaNoteClosed2';
+  function betaNote() {
+    try { if (localStorage.getItem(BETA_KEY) === '1') return null; } catch (e) {}
+    return h('div', { class: 'beta-note' },
+      h('span', { class: 'beta', text: t('app.beta') }),
+      h('span', { class: 'beta-text' }, t('home.beta'), ' ',
+        h('a', { href: '#', onClick: function (e) { e.preventDefault(); openAbout(); } }, t('home.betaMore')), ' · ',
+        h('a', { href: '#', onClick: function (e) { e.preventDefault(); openFeedback(); } }, t('home.betaTell'))),
+      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': t('common.close'), onClick: function () {
+        try { localStorage.setItem(BETA_KEY, '1'); } catch (e) {}
+        track('beta-note-closed');
+        renderPanel();
+      } }, icon('close')));
+  }
+
   function renderHome() {
     append(body, freeCard());
+    append(body, betaNote());
     var only = S.from && !S.to ? S.from : S.to && !S.from ? S.to : null, st = only && only.station && stations[only.station];
     if (st) append(body, h('button', { class: 'more-ways', type: 'button', onClick: function () { openStop(st.codes[0].id); } }, t('home.stopTimes', { stop: stationName(st) }), icon('chevron_right')));
     var saved = ACC.state().routes;

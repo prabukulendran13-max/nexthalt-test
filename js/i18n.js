@@ -14,6 +14,7 @@
   var D = {};
 
   D.en = {
+    "home.betaTell": "Send feedback",
     "leave.bus": "Your {dep} {route} comes in {time}",
     "leave.earlierStop": "Your bus is coming earlier: be at the stop by {time}",
     "leave.nowStop": "Be at the stop now for the {dep} {route}",
@@ -211,7 +212,7 @@
     "toast.pick": "Tap a place in the list to choose it.",
     "save.short": "Save",
     "saved.empty": "No saved trips yet. Find a trip, open it and tap Save.",
-    "home.beta": "A free guide to Lanka Metro buses, not run by Lanka Metro. Tell us what to improve.",
+    "home.beta": "An internal Verité tool, open for anyone to try. Tell us what to improve.",
     "home.noTimes": "Find a trip to see when to leave.",
     "route.flip": "Show the other direction",
     "time.am": "{time} am",
@@ -475,6 +476,7 @@
   };
 
   D.si = {
+    "home.betaTell": "ප්‍රතිචාර යවන්න",
     "leave.bus": "ඔබේ {dep} {route} බසය {time}කින් එයි",
     "leave.earlierStop": "ඔබේ බසය කලින් එයි: {time} ට පෙර නැවතුමේ සිටින්න",
     "leave.nowStop": "{dep} {route} බසයට දැන් නැවතුමේ සිටින්න",
@@ -672,7 +674,7 @@
     "toast.pick": "ලැයිස්තුවේ ස්ථානයක් තට්ටු කර තෝරන්න.",
     "save.short": "සුරකින්න",
     "saved.empty": "තවම සුරැකි ගමන් නැත. ගමනක් සොයා, එය විවෘත කර “සුරකින්න” තට්ටු කරන්න.",
-    "home.beta": "ලංකා මෙට්‍රෝ බස් සඳහා නොමිලේ මඟපෙන්වීමක්. ලංකා මෙට්‍රෝ විසින් පවත්වන්නක් නොවේ. වැඩිදියුණු කළ යුතු දේ අපට කියන්න.",
+    "home.beta": "Verité හි අභ්‍යන්තර මෙවලමක්, ඕනෑම කෙනෙකුට අත්හදා බැලීමට විවෘතයි. වැඩිදියුණු කළ යුතු දේ අපට කියන්න.",
     "home.noTimes": "පිටත් විය යුතු වේලාව බැලීමට ගමනක් සොයන්න.",
     "route.flip": "අනෙක් දිශාව පෙන්වන්න",
     "time.am": "පෙ.ව. {time}",
@@ -945,6 +947,7 @@
   };
 
   D.ta = {
+    "home.betaTell": "கருத்து அனுப்பு",
     "leave.bus": "உங்கள் {dep} {route} இன்னும் {time} வரும்",
     "leave.earlierStop": "உங்கள் பேருந்து முன்னதாக வருகிறது: {time}க்குள் நிறுத்தத்தில் இருங்கள்",
     "leave.nowStop": "{dep} {route}க்கு இப்போதே நிறுத்தத்தில் இருங்கள்",
@@ -1142,7 +1145,7 @@
     "toast.pick": "பட்டியலில் ஓர் இடத்தைத் தட்டித் தேர்ந்தெடுங்கள்.",
     "save.short": "சேமி",
     "saved.empty": "இன்னும் சேமித்த பயணங்கள் இல்லை. ஒரு பயணத்தைத் தேடி, திறந்து, “சேமி” என்பதைத் தட்டவும்.",
-    "home.beta": "லங்கா மெட்ரோ பேருந்துகளுக்கான இலவச வழிகாட்டி. லங்கா மெட்ரோ நடத்துவது அல்ல. எதை மேம்படுத்த வேண்டும் என்று சொல்லுங்கள்.",
+    "home.beta": "Verité இன் உள் கருவி, யார் வேண்டுமானாலும் முயற்சிக்கத் திறந்துள்ளது. எதை மேம்படுத்த வேண்டும் என்று சொல்லுங்கள்.",
     "home.noTimes": "எப்போது புறப்பட வேண்டும் என்று பார்க்க ஒரு பயணத்தைத் தேடுங்கள்.",
     "route.flip": "மறு திசையைக் காட்டு",
     "time.am": "மு.ப. {time}",
