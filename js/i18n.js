@@ -15,7 +15,7 @@
 
   D.en = {
     "go.arriveTuk": "At {stop} about {time}, then a tuk",
-    "step.tukFrom": "Take a tuk from here to {place}.",
+    "step.tukFrom": "Take a tuk from here to {place}, {dist}.",
     "step.tuk": "Take a tuk to {place}",
     "word.tuk": "Tuk",
     "tt.next": "next",
@@ -471,7 +471,7 @@
 
   D.si = {
     "go.arriveTuk": "{time} පමණ වන විට {stop}, පසුව ටුක් රථයක්",
-    "step.tukFrom": "මෙතැන් සිට {place} වෙත ටුක් රථයක් ගන්න.",
+    "step.tukFrom": "මෙතැන් සිට {place} වෙත ටුක් රථයක් ගන්න, {dist}.",
     "step.tuk": "{place} වෙත ටුක් රථයක් ගන්න",
     "word.tuk": "ටුක්",
     "tt.next": "ඊළඟ",
@@ -935,7 +935,7 @@
 
   D.ta = {
     "go.arriveTuk": "சுமார் {time} மணிக்கு {stop}, பிறகு ஆட்டோ",
-    "step.tukFrom": "இங்கிருந்து {place} க்கு ஆட்டோவில் செல்லுங்கள்.",
+    "step.tukFrom": "இங்கிருந்து {place} க்கு ஆட்டோவில் செல்லுங்கள், {dist}.",
     "step.tuk": "{place} க்கு ஆட்டோவில் செல்லுங்கள்",
     "word.tuk": "ஆட்டோ",
     "tt.next": "அடுத்து",

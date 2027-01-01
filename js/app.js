@@ -1653,7 +1653,7 @@
   // The same words for another day than today: "the last one that day".
   function dayKey(key) { return S.result && S.result.ahead > 0 ? key + 'Day' : key; }
   function price(o) { return fmtFare(o.fare); }
-  // The buses only get you near: the last stretch is by tuk. Said, but not measured (the owner's wish, 1 Jan 2027).
+  // The buses only get you near: the last stretch is by tuk. How far is said, never a price (the owner's wish, 1 Jan 2027).
   function lastBus(o) { return o.legs.filter(function (l) { return l.type === 'bus'; }).pop(); }
   function tukEnd(o) { return !!o && o.legs[o.legs.length - 1].type === 'tuk'; }
   function firstBus(o) { return o.legs.filter(function (l) { return l.type === 'bus'; })[0] || null; }
@@ -1796,7 +1796,7 @@
   function plates(o) {
     var out = [];
     o.legs.forEach(function (l) {
-      var x = l.type === 'bus' ? badge(l.routeId) : l.type === 'tuk' ? h('span', { class: 'by' }, icon('local_taxi'), t('word.tuk'))
+      var x = l.type === 'bus' ? badge(l.routeId) : l.type === 'tuk' ? h('span', { class: 'by' }, icon('local_taxi'), t('word.tuk') + ' ' + fmtDist(l.m))
         : l.mins >= 3 || o.direct ? h('span', { class: 'by' }, icon('directions_walk'), t('time.min', { n: l.mins })) : null;
       if (!x) return;
       if (out.length) out.push(icon('chevron_right', 'sep'));
@@ -2101,7 +2101,7 @@
         var toPlace = !next, name = toPlace ? pointName(o.to) : stopName(leg.to.stopId);
         if (prev && prev.type === 'bus') return;
         step(leg.type + (past ? ' past' : ''), null, when[idx].dep, t(leg.type === 'tuk' ? 'step.tuk' : 'step.walk', { place: name }),
-          [leg.type === 'tuk' ? null : sub([mins(leg.mins), legDist(leg)].filter(Boolean).join(', ')),
+          [sub(leg.type === 'tuk' ? legDist(leg) : [mins(leg.mins), legDist(leg)].filter(Boolean).join(', ')),
             !prev && next && !past && next.dep - leg.arr >= 4 ? sub(t('step.early', { time: clock(leg.arr) })) : null, mapsLink(leg)]);
         if (toPlace) step('end', null, leg.arr, pointName(o.to), viaNote(o.to));
         return;
@@ -2122,7 +2122,7 @@
       if (change) subs.push(h('div', { class: 'st-sub' }, stopName(onward.board) === stopName(leg.alight) ? t('step.changeNear', { dist: legDist(change) }) : t('step.changeWalk', { time: mins(change.mins), stop: stopName(onward.board), dist: legDist(change) }), ' ', mapsLink(change)));
       if (onward && !past) subs.push(tight(onward) ? tightBox(onward, !change) : sub(t(change ? 'step.wait' : 'step.waitSame', { time: mins(onward.wait) })));
       if (onward && !past && o.bonus && o.bonus.n === bus + 1) subs.push(sub(t('bonus.step', { route: o.bonus.route }), 'bonus'));
-      if (end) subs.push(end.type === 'tuk' ? h('div', { class: 'st-sub tuk' }, icon('local_taxi'), h('span', null, t('step.tukFrom', { place: pointName(o.to) }), ' ', mapsLink(end))) : h('div', { class: 'st-sub' }, t('step.endWalk', { time: mins(end.mins), place: pointName(o.to), dist: legDist(end) }), ' ', mapsLink(end)));
+      if (end) subs.push(end.type === 'tuk' ? h('div', { class: 'st-sub tuk' }, icon('local_taxi'), h('span', null, t('step.tukFrom', { place: pointName(o.to), dist: legDist(end) }), ' ', mapsLink(end))) : h('div', { class: 'st-sub' }, t('step.endWalk', { time: mins(end.mins), place: pointName(o.to), dist: legDist(end) }), ' ', mapsLink(end)));
       step((last && o.to.station ? 'end' : 'off') + (past ? ' past' : ''), leg.color, when[idx].arr, t('step.off', { stop: stopName(leg.alight) }), subs);
       if (end) step('end', null, end.type === 'tuk' ? null : end.arr, pointName(o.to), viaNote(o.to));
       else if (last && !o.to.station) step('end', null, leg.arr, pointName(o.to), viaNote(o.to));

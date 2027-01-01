@@ -25,7 +25,7 @@
   var WORRY = 5, CALM = 3, LOST = 60;     // chance x minutes later that's worth a warning, and that ends one; what no way on counts as
   var GAMBLE = 0.4;                               // nothing to count on any more: a change this likely to fail is then still worth knowing (engine.js: allowed)
   var PLANNED = { home: 0.6, near: 0 };            // leaving at a time to come, or the day's first buses: a minute at home before you go (studies: 0.54 to 0.68)
-  // Rs for the first km and each after (set rate, March 2026), metres a minute. Only for the choice between ways, and for what being stranded costs; the page never says it.
+  // Rs for the first km and each after (set rate, March 2026), metres a minute. Only for the choice between ways, and for what being stranded costs; the page never says a price.
   var TUK = { first: 110, km: 90, speed: 300 };
 
   window.Trips = function (env) {
@@ -135,7 +135,7 @@
       return out;
     }
     // No stop within a walk: directions all the same (the owner's wish, 1 Jan 2027). As close as the buses get, and a tuk from there or to there: the nearest stop
-    // of each line, up to `wide` times as far as the nearest of all. How far and how dear that is counts in the choice and for when to set off; it isn't said.
+    // of each line, up to `wide` times as far as the nearest of all. How far that is, is said; what it costs only counts in the choice.
     function byTuk(p, back, wide) {
       var out = [], L = Object.keys(net.lines).map(function (key) {
         var best = null;
@@ -144,7 +144,8 @@
       }).sort(function (a, b) { return a.d - b.d; });
       L.forEach(function (b) {
         if (b.d > L[0].d * wide + 400 || out.some(function (e) { return e.id === b.id; })) return;
-        var e = tukFor(km(p, net.stops[b.id]) * 1000);
+        var q = net.stops[b.id], g = back ? GR.walkNow(q, p, 'tuk') : GR.walkNow(p, q, 'tuk'), e = tukFor(g ? g.m : km(p, q) * 1000);      // along the road, once Google has said
+        if (g && g.sec) e.min = g.sec / 60;
         if (back) { e.rupees += e.min * E.W.rupees; e.min = 0; }        // the trip's times end where the last bus does
         e.id = b.id;
         out.push(e);
@@ -412,7 +413,7 @@
         s.bus.forEach(function (t) {
           t.legs.forEach(function (l) {
             if (l.type === 'bus') { if (!roads[l.key] && soon()) { roads[l.key] = true; out.push(GR.loadTraffic(l.key, env.geom(l.route, l.dir))); } }
-            else if (l.type === 'walk' && !(from.via && !l.from) && !(to.via && !l.to)) walk(l.from ? pole(l.from) : from, l.to ? pole(l.to) : to, l.type);
+            else if (!(from.via && !l.from) && !(to.via && !l.to)) walk(l.from ? pole(l.from) : from, l.to ? pole(l.to) : to, l.type);
           });
         });
         if (s.walk != null && s.walk <= WALK && !from.via && !to.via) walk(from, to, 'walk');
