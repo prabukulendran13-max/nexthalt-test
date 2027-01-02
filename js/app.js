@@ -767,6 +767,7 @@
   }
 
   function closeSuggest() {
+    clearTimeout(sugTimer); sugSeq++;
     suggestEl.hidden = true;
     fromInput.setAttribute('aria-expanded', 'false');
     toInput.setAttribute('aria-expanded', 'false');
@@ -815,7 +816,14 @@
   function stopNaming() {
     if (!naming) return;
     naming = null;
-    fromInput.placeholder = t('search.from'); toInput.placeholder = t('search.to');
+    fromInput.placeholder = t(fromInput.getAttribute('data-i18n-placeholder')); toInput.placeholder = t('search.to');
+  }
+  // The empty start box says "Your location", which looks filled in. Once the location couldn't be had, it asks for a starting point instead.
+  // (Kept in the attribute the language switch reads.)
+  function startHint(found) {
+    var key = found ? 'search.from' : 'search.fromLabel';
+    fromInput.setAttribute('data-i18n-placeholder', key);
+    if (!naming) fromInput.placeholder = t(key);
   }
   // Home or Work comes off, and back on if that wasn't meant.
   function dropOwn(k, after) {
@@ -963,10 +971,11 @@
     S.view = 'loading'; S.sel = -1; S.result = null; S.editing = false;
     renderPanel(); setSheet('peek');
     var lost = await locate([from, to]);
-    if (seq !== planSeq || !S.from || !S.to) return;
+    if (seq !== planSeq) return;
+    if (!S.from || !S.to) { S.view = 'home'; renderPanel(); refreshMap(); return; }   // a box was emptied meanwhile: never left on "Finding trips"
     if (lost) {                                                     // never found: ask for a place instead of starting from somewhere old
       var which = lost === from ? 'from' : 'to';
-      S[which] = null; S.view = 'home'; inputFor(which).value = ''; syncClearButtons(); renderPanel(); inputFor(which).focus();
+      S[which] = null; S.view = 'home'; inputFor(which).value = ''; if (which === 'from') startHint(false); syncClearButtons(); renderPanel(); inputFor(which).focus();
       return;
     }
     // A time that has gone by since it was chosen means now.
@@ -979,7 +988,8 @@
       S.view = 'home'; renderPanel(); toast(t('toast.planFailed'), 6000);          // never left waiting
       return;
     }
-    if (seq !== planSeq || !S.from || !S.to) return;
+    if (seq !== planSeq) return;
+    if (!S.from || !S.to) { S.view = 'home'; renderPanel(); refreshMap(); return; }   // a box was emptied meanwhile: never left on "Finding trips"
     S.result = r; r.madeBlind = r.blind; r.madeAt = Date.now(); explain(r);
     if (r.over === 'soon') S.when = when = null;                    // it can't be done by then: these are for now
     S.open = {}; S.depLeg = null; S.ride = {}; S.notOn = {}; S.me = {};
@@ -1301,11 +1311,11 @@
     drawSafe();
     stayAwake();
     document.documentElement.setAttribute('data-view', S.view); drawnView = S.view;
-    // On a new screen a screen reader starts at its heading, not on nothing.
+    // On a new screen a screen reader starts at its heading, not on nothing. Not while you're typing in the boxes: that would close them.
     var page = S.view + (S.view === 'detail' && S.depLeg != null ? ' others' : '');
     if (page !== drawn && drawn) {
       var own = $('#page-title'), top = own && !own.hidden ? own : body.querySelector('h2');
-      if (top) { top.setAttribute('tabindex', '-1'); top.focus({ preventScroll: true }); }
+      if (top && !S.editing) { top.setAttribute('tabindex', '-1'); top.focus({ preventScroll: true }); }
     }
     drawn = page;
     if (S.view === 'loading') return;
@@ -1630,8 +1640,8 @@
     input.value = t('search.finding');
     whereNow(10000).then(function (at) {
       if (mine !== askedFor[which]) return;            // you've typed or picked something else meanwhile
-      if (at && !(at.acc > ROUGH_M)) { done(herePoint(at)); startMe(false, 'search'); return; }
-      input.value = '';
+      if (at && !(at.acc > ROUGH_M)) { startHint(true); done(herePoint(at)); startMe(false, 'search'); return; }
+      input.value = ''; if (which === 'from') startHint(false);
       toast(at ? t('toast.rough', { dist: fmtDist(at.acc) }) : t('toast.noLocation'), 7000);
       input.focus();
     });
@@ -1645,7 +1655,7 @@
     if (rough) toast(t('toast.rough', { dist: fmtDist(at.acc) }), 7000);
     mine.forEach(function (p) {
       if (rough) { if (!p.t || Date.now() - p.t > 5 * 60 * 1000) lost = p; return; }
-      if (at) { p.lat = at.lat; p.lng = at.lng; p.me = true; p.t = Date.now(); }
+      if (at) { p.lat = at.lat; p.lng = at.lng; p.me = true; p.t = Date.now(); startHint(true); }
       else if (!p.t || Date.now() - p.t > 5 * 60 * 1000) toast(p.t ? t('toast.oldLocation', { time: clockNow((p.t - midnight()) / 60000) }) : t('toast.noLocation'), 7000);
       if (!at && !p.t) lost = p;
     });
@@ -1832,8 +1842,8 @@
   // minutes, the real one was 13 in the middle and 10 or more longer in 6% (1 Jan 2027, recorded buses). Shorter ones are about right.
   function waitSaid(n) { return t(n >= 20 ? 'time.upTo' : 'time.about', { time: mins(n) }); }
   // How long you wait for each next bus, and where: it matters as much as the walks (the owner's wish, 1 Jan 2027).
-  function waitLine(o) {
-    var w = o.legs.filter(function (l) { return l.type === 'bus'; }).slice(1).filter(function (l) { return l.wait >= 1; });
+  function waitLine(o, shown) {
+    var w = o.legs.filter(function (l) { return l.type === 'bus'; }).slice(1).filter(function (l) { return l.wait >= 1 && !(l.risk && l.risk.tight && shown === riskText(l)); });
     return w.length ? h('span', { class: 'opt-wait' }, icon('schedule'), h('span', null, w.map(function (l) {
       var said = t('opt.wait', { time: '\n', stop: stopName(l.board) }).split('\n');
       return h('span', { class: 'ow' }, said[0], h('b', { text: waitSaid(l.wait) }), said[1]);
@@ -1868,7 +1878,7 @@
       why ? h('span', { class: 'opt-why', text: why }) : null,
       h('span', { class: 'opt-top' }, h('b', { text: times }), h('span', { class: 'opt-facts' }, h('span', { text: mins(o.mins) }), o.direct ? null : h('span', { text: price(o) }))),
       plates(o),
-      waitLine(o),
+      waitLine(o, note && note.text),
       note ? h('span', { class: 'opt-note' + (note.warn ? ' warn' : '') }, note.warn ? icon('warning') : source(note.source), h('span', { text: note.text })) : null);
   }
 
@@ -1999,7 +2009,7 @@
   // Under the steps. The further off a bus is, the more its time can still move; and a page that's closed can't tell you anything.
   function hintOf(o) {
     var started = o.riding != null || o.waiting != null || o.done;
-    var text = started && !o.done ? t('go.keepOpen') : asked() && beforeLeaving(o) && S.result.ahead <= 0 ? t('go.keepLeave') : started || o.gone || o.direct ? '' : S.result.ahead > 0 ? t('go.checkDay') : o.leave - S.result.now >= 20 ? t('go.check', { time: clock(o.leave - 10) }) : '';
+    var text = started && !o.done ? t('go.keepOpen') : asked() && beforeLeaving(o) && S.result.ahead <= 0 ? t(me.refused ? 'go.keepLeaveOnly' : 'go.keepLeave') : started || o.gone || o.direct ? '' : S.result.ahead > 0 ? t('go.checkDay') : o.leave - S.result.now >= 20 ? t('go.check', { time: clock(o.leave - 10) }) : '';
     return text ? h('div', { class: 'footnote hint', text: text }) : null;
   }
   // "I'm on it": your word for it, so the trip follows that bus from here.
@@ -2058,7 +2068,7 @@
   function tripBar(o) {
     var early = beforeLeaving(o) && o.leave - S.result.now >= 1, can = early ? !asked() : !(me.on && tripOpen()) && 'geolocation' in navigator;
     return h('div', { class: 'trip-bar' }, saveButton(o),
-      !can || o.direct || o.done || (S.result.when && !startable(o)) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { readySound(); if ('geolocation' in navigator) startMe(false); follow(true); tellLeave(); renderPanel(); } },
+      !can || o.direct || o.done || (S.result.when && !startable(o)) ? null : h('button', { class: 'btn primary start', type: 'button', onClick: function () { readySound(); if ('geolocation' in navigator) startMe(false); follow(true); me.leaveAsk = early && S.result.ahead <= 0; if (me.leaveAsk) toast(t('go.keepLeave'), 7000); tellLeave(); renderPanel(); } },
         t(early ? 'trip.startLeave' : 'trip.start')));
   }
   function beforeLeaving(o) { return !o.direct && !o.gone && !o.done && o.riding == null && o.waiting == null; }
@@ -2954,11 +2964,14 @@
     if (err.code !== 1) return;                       // 1: not allowed; timeouts just wait for the next fix
     me.on = false; me.fix = null; pauseMe();
     try { localStorage.removeItem(ME_KEY); } catch (e) {}
-    toast(t('toast.noLocation'));
+    // Somebody who only asked to be told when to leave has been: that goes by the clock and the buses, not by where they are.
+    me.refused = true;
+    toast(t(me.leaveAsk ? 'go.keepLeaveOnly' : 'toast.noLocation'), 7000); me.leaveAsk = false;
     drawMe(); syncLocateBtn(); updateLiveLines();
   }
   function onFix(pos) {
     var c = pos.coords, f = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, t: pos.timestamp || Date.now() };
+    startHint(true); me.leaveAsk = false; me.refused = false;
     // Speed: the phone's own when it has one, else from fixes at least 5 s apart (GPS jitters).
     if (c.speed != null && !isNaN(c.speed) && c.speed > 0) me.speed = c.speed;
     else if (me.ref && f.t - me.ref.t >= 5000) me.speed = MP.haversine(me.ref, f) / ((f.t - me.ref.t) / 1000);
@@ -3876,7 +3889,7 @@
       S.result = null; S.sel = -1;
       if (S.view !== 'route' && S.view !== 'saved') S.view = 'home';
       renderPanel(); refreshMap();
-      inputFor(which).focus();
+      if (document.activeElement === inputFor(which)) openSuggest(which); else inputFor(which).focus();   // already there: focus() alone wouldn't redraw the list
     });
   });
 

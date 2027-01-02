@@ -344,7 +344,7 @@ html:not(.icons):not(.noicons) .ms { width: 1em; overflow: hidden; }
 .st-line .badge { vertical-align: 1px; margin: 0 3px; }
 .th-main > .st-line .badge { margin-left: 0; margin-right: 7px; }
 .th-main > .st-line { font-size: 17px; font-weight: 600; }
-.st-map { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 3px; min-height: 32px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.st-map { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 3px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .st-map .ms { font-size: 15px; color: var(--slate); }
 .st-more { position: relative; z-index: 1; margin: 6px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--canvas); }
 .st-more h4 { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
@@ -975,3 +975,5 @@ button.opt:hover { background: var(--paper); border-color: var(--ink); }
 .sug-row .sug { flex: 1; width: auto; min-width: 0; }
 .sug-row .icon-btn { flex: none; margin-right: 6px; }
 .sug-row .icon-btn .ms { font-size: 21px; }
+/* on the narrowest phones the Tamil hints in the two search boxes were cut off */
+@media (max-width: 360px) { :lang(ta) .field input::placeholder { font-size: 14px; } }
