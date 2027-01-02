@@ -962,3 +962,10 @@ button.opt:hover { background: var(--paper); border-color: var(--ink); }
 .st-sub.tuk { display: flex; align-items: flex-start; gap: 6px; color: var(--ink); font-weight: 600; }
 .st-sub.tuk .ms { font-size: 20px; color: var(--slate); }
 .st-sub.tuk a { font-weight: 400; }
+
+/* The wait for the next bus, on a card */
+.opt-wait { display: flex; align-items: flex-start; gap: 5px; font-size: 15px; line-height: 1.35; }
+.opt-wait > .ms { font-size: 19px; color: var(--slate); }
+.opt-wait .ow { display: block; }
+.opt-wait b { font-weight: 700; }
+.opt.gone .opt-wait { opacity: .5; }

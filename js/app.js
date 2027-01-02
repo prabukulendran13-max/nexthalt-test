@@ -1807,6 +1807,17 @@
     });
     return h('span', { class: 'plates' }, out);
   }
+  // A wait as it can be said. The bus planned on is the one you can count on, and an earlier one often turns up: of 177 waits said to be 20 to 40
+  // minutes, the real one was 13 in the middle and 10 or more longer in 6% (1 Jan 2027, recorded buses). Shorter ones are about right.
+  function waitSaid(n) { return t(n >= 20 ? 'time.upTo' : 'time.about', { time: mins(n) }); }
+  // How long you wait for each next bus, and where: it matters as much as the walks (the owner's wish, 1 Jan 2027).
+  function waitLine(o) {
+    var w = o.legs.filter(function (l) { return l.type === 'bus'; }).slice(1).filter(function (l) { return l.wait >= 1; });
+    return w.length ? h('span', { class: 'opt-wait' }, icon('schedule'), h('span', null, w.map(function (l) {
+      var said = t('opt.wait', { time: '\n', stop: stopName(l.board) }).split('\n');
+      return h('span', { class: 'ow' }, said[0], h('b', { text: waitSaid(l.wait) }), said[1]);
+    }))) : null;
+  }
   // One line of small print: the most urgent thing about this trip.
   function smallPrint(o) {
     var f = firstBus(o), tight = riskyLeg(o);
@@ -1836,6 +1847,7 @@
       why ? h('span', { class: 'opt-why', text: why }) : null,
       h('span', { class: 'opt-top' }, h('b', { text: times }), h('span', { class: 'opt-facts' }, h('span', { text: mins(o.mins) }), o.direct ? null : h('span', { text: price(o) }))),
       plates(o),
+      waitLine(o),
       note ? h('span', { class: 'opt-note' + (note.warn ? ' warn' : '') }, note.warn ? icon('warning') : source(note.source), h('span', { text: note.text })) : null);
   }
 
@@ -2123,7 +2135,7 @@
       var change = next && next.type === 'walk' && o.legs[idx + 2] ? next : null, onward = change ? o.legs[idx + 2] : next && next.type === 'bus' ? next : null, end = next && next.type !== 'bus' && !change ? next : null;
       var last = !next, subs = past || leg.stopIds.length < 3 ? [] : [sub(t('step.after', { stop: stopName(leg.stopIds[leg.stopIds.length - 2]) }))];
       if (change) subs.push(h('div', { class: 'st-sub' }, stopName(onward.board) === stopName(leg.alight) ? t('step.changeNear', { dist: legDist(change) }) : t('step.changeWalk', { time: mins(change.mins), stop: stopName(onward.board), dist: legDist(change) }), ' ', mapsLink(change)));
-      if (onward && !past) subs.push(tight(onward) ? tightBox(onward, !change) : sub(t(change ? 'step.wait' : 'step.waitSame', { time: mins(onward.wait) })));
+      if (onward && !past) subs.push(tight(onward) ? tightBox(onward, !change) : sub(t(change ? 'step.wait' : 'step.waitSame', { time: waitSaid(onward.wait) })));
       if (onward && !past && o.bonus && o.bonus.n === bus + 1) subs.push(sub(t('bonus.step', { route: o.bonus.route }), 'bonus'));
       if (end) subs.push(end.type === 'tuk' ? h('div', { class: 'st-sub tuk' }, icon('local_taxi'), h('span', null, t('step.tukFrom', { place: pointName(o.to), dist: legDist(end) }), ' ', mapsLink(end))) : h('div', { class: 'st-sub' }, t('step.endWalk', { time: mins(end.mins), place: pointName(o.to), dist: legDist(end) }), ' ', mapsLink(end)));
       step((last && o.to.station ? 'end' : 'off') + (past ? ' past' : ''), leg.color, when[idx].arr, t('step.off', { stop: stopName(leg.alight) }), subs);
@@ -2141,7 +2153,7 @@
   }
   function tightBox(leg, same) {
     var r = leg.risk;
-    if (!r.tight) return [h('div', { class: 'st-sub', text: t(same ? 'step.waitSame' : 'step.wait', { time: mins(leg.wait) }) }), h('div', { class: 'tight' }, icon('warning'), h('span', { text: riskText(leg) }))];
+    if (!r.tight) return [h('div', { class: 'st-sub', text: t(same ? 'step.waitSame' : 'step.wait', { time: waitSaid(leg.wait) }) }), h('div', { class: 'tight' }, icon('warning'), h('span', { text: riskText(leg) }))];
     return h('div', { class: 'tight' }, icon('warning'), h('div', null, h('b', { text: t(same ? 'step.tightSame' : 'step.tight', { time: whole(mins(Math.max(1, leg.wait))) }) }), ' ',
       r.last ? t(dayKey('warn.lost')) : r.arrive != null && !r.next ? t('warn.missed', { time: clock(r.arrive) }) : r.arrive != null ? t('step.missed', { route: r.next.route, dep: clock(r.next.dep), time: clock(r.arrive) }) : ''));
   }
