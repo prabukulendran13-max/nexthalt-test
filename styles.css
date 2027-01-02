@@ -969,3 +969,9 @@ button.opt:hover { background: var(--paper); border-color: var(--ink); }
 .opt-wait .ow { display: block; }
 .opt-wait b { font-weight: 700; }
 .opt.gone .opt-wait { opacity: .5; }
+
+/* Home and Work in the suggestions, with a pencil to change them */
+.sug-row { display: flex; align-items: center; }
+.sug-row .sug { flex: 1; width: auto; min-width: 0; }
+.sug-row .icon-btn { flex: none; margin-right: 6px; }
+.sug-row .icon-btn .ms { font-size: 21px; }

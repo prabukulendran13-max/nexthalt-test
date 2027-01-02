@@ -729,6 +729,8 @@
       var ico, sub;
       if (it.kind === 'me') { ico = h('span', { class: 'sug-ico me' }, icon('my_location')); sub = null; }
       else if (it.kind === 'own') { ico = h('span', { class: 'sug-ico' }, icon(it.own)); sub = it.place ? h('div', { class: 'sug-sub', text: pointName(it.place) }) : null; }
+      else if (it.kind === 'own-off') { ico = h('span', { class: 'sug-ico' }, icon('close')); sub = h('div', { class: 'sug-sub', text: it.sub }); }
+      else if (it.kind === 'own-keep') { ico = h('span', { class: 'sug-ico' }, icon('arrow_back')); sub = null; }
       else if (it.kind === 'recent') { ico = h('span', { class: 'sug-ico' }, icon('schedule')); sub = null; }
       else if (it.kind === 'landmark') {
         ico = h('span', { class: 'sug-ico' }, icon('location_on'));
@@ -743,11 +745,16 @@
         ico = h('span', { class: 'sug-ico' }, icon('location_on'));
         sub = h('div', { class: 'sug-sub', text: it.sub });
       }
-      suggestEl.appendChild(h('button', {
+      var row = h('button', {
         class: 'sug', type: 'button', role: 'option', id: 'sug-' + i, tabindex: '-1',
         onMousedown: function (e) { e.preventDefault(); },
         onClick: function () { if (Date.now() - sugShown > 400) chooseSuggestion(it); }
-      }, ico, h('div', { class: 'sug-text' }, h('div', { class: 'sug-main' }, boldMatch(it.kind === 'line' ? routeName(it.id) : it.main, it.match)), sub)));
+      }, ico, h('div', { class: 'sug-text' }, h('div', { class: 'sug-main' }, boldMatch(it.kind === 'line' ? routeName(it.id) : it.main, it.match)), sub));
+      suggestEl.appendChild(it.kind !== 'own' || !it.place ? row : h('div', { class: 'sug-row', role: 'presentation' }, row, h('button', {
+        class: 'icon-btn', type: 'button', 'aria-label': t('own.change.' + it.own),
+        onMousedown: function (e) { e.preventDefault(); },
+        onClick: function () { if (Date.now() - sugShown > 400) startNaming(S.active, it.own); }
+      }, icon('edit'))));
     });
     if ((!items.length || pending === 'offline') && q.trim()) {
       var note = pending === 'offline' ? t('sug.offline') : !PLACES_KEY || !G.placesOk ? t('sug.noMatch')
@@ -793,7 +800,9 @@
   }
   function ownRows() {
     var o = own();
-    return naming ? [] : ['home', 'work'].map(function (k) { return { kind: 'own', own: k, place: o[k] || null, main: t((o[k] ? 'own.' : 'own.add.') + k) }; });
+    // Choosing a place for Home or Work: what's there now can come off, and there's a way out if it was tapped by accident.
+    if (naming) return (o[naming] ? [{ kind: 'own-off', own: naming, main: t('own.remove.' + naming), sub: pointName(o[naming]) }] : []).concat([{ kind: 'own-keep', main: t('own.cancel') }]);
+    return ['home', 'work'].map(function (k) { return { kind: 'own', own: k, place: o[k] || null, main: t((o[k] ? 'own.' : 'own.add.') + k) }; });
   }
   function startNaming(which, k) {
     naming = k;
@@ -807,13 +816,20 @@
     naming = null;
     fromInput.placeholder = t('search.from'); toInput.placeholder = t('search.to');
   }
+  // Home or Work comes off, and back on if that wasn't meant.
+  function dropOwn(k, after) {
+    var old = own()[k];
+    setOwn(k, null); track('own-removed', { which: k });
+    toast(t('own.removed.' + k), 7000, t('undo'), function () { setOwn(k, old); after(); });
+    after();
+  }
   // Every place picked for a box comes through here.
   function take(which, p) {
     if (naming && p) {
-      var k = naming;
+      var k = naming, old = own()[k] || null;
       setOwn(k, pointKind(p) === 'my-location' ? Object.assign({}, p, { name: t('own.' + k) }) : p);
       stopNaming();
-      toast(t('own.saved.' + k));
+      toast(t('own.saved.' + k), 7000, t('undo'), function () { setOwn(k, old); if (S.view === 'saved') renderPanel(); });
       track('own-place', { which: k });
     }
     setPoint(which, p);
@@ -823,7 +839,7 @@
     var o = own(), list = ['home', 'work'].filter(function (k) { return o[k]; });
     return list.length ? h('ul', { class: 'saved-list' }, list.map(function (k) {
       return h('li', { class: 'saved-item own' }, h('div', { class: 'saved-open' }, h('div', { class: 'saved-ends' }, icon(k), h('b', { text: t('own.' + k) }), h('span', { text: pointName(o[k]) }))),
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('own.remove.' + k), onClick: function () { setOwn(k, null); renderPanel(); } }, icon('close')));
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('own.remove.' + k), onClick: function () { dropOwn(k, renderPanel); } }, icon('close')));
     })) : null;
   }
 
@@ -836,6 +852,10 @@
       openRoute(it.id, 'fwd');
     } else if (it.kind === 'own') {
       if (it.place) put(Object.assign({}, it.place)); else startNaming(which, it.own);
+    } else if (it.kind === 'own-keep') {
+      stopNaming(); openSuggest(which);
+    } else if (it.kind === 'own-off') {
+      stopNaming(); dropOwn(it.own, function () { if (document.activeElement === inputFor(which)) openSuggest(which); });
     } else if (it.kind === 'landmark') {
       var ps = net.stops[it.place.stop];
       put({ lat: ps.lat, lng: ps.lng, name: it.place.name, via: { stop: ps.id, walk: it.place.walk } });
@@ -897,7 +917,7 @@
       else if (e.key === 'Enter') {
         e.preventDefault();
         var it = sugItems[sugIndex >= 0 ? sugIndex : 0];
-        if (it) chooseSuggestion(it);
+        if (it && !(sugIndex < 0 && it.kind === 'own-off')) chooseSuggestion(it);
       } else if (e.key === 'Escape') { closeSuggest(); input.blur(); }
     });
     input.addEventListener('blur', function () {
@@ -906,7 +926,7 @@
         if (document.activeElement !== fromInput && document.activeElement !== toInput) closeSuggest();
         if (!input.value.trim()) stopNaming();
         if (S[which]) input.value = pointName(S[which]);   // restore the chosen name if the user wandered off
-        else if (input.value.trim()) pickTyped(which, input.value);
+        else if (input.value.trim() && input.value !== t('search.finding')) pickTyped(which, input.value);
         stopNaming();
         syncClearButtons();
       }, 150);
@@ -3829,12 +3849,21 @@
     if (st.needEmail && signinEl.hidden) { openDialog(signinEl, 'input'); renderSignIn('confirm'); signinEl.querySelector('input').focus(); }
   });
 
+  // Pressing a button in the form must not take the cursor out of a box. On a phone that brings back the top of the page, the button moves away from
+  // under the finger and the tap hits nothing: flip and the crosses didn't work with the keyboard open (the owner found it, 2 Jan 2027).
+  $('.dir-form').addEventListener('mousedown', function (e) { if (e.target.closest('button')) e.preventDefault(); });
+  // Flip: what's in the boxes changes places, also text that's still being typed.
   $('#swap-btn').addEventListener('click', function () {
-    var f = S.from; S.from = S.to; S.to = f;
-    fromInput.value = S.from ? pointName(S.from) : '';
-    toInput.value = S.to ? pointName(S.to) : '';
+    var was = { from: { p: S.from, text: fromInput.value }, to: { p: S.to, text: toInput.value } }, typing = document.activeElement === fromInput || document.activeElement === toInput, finding = t('search.finding');
+    stopNaming(); closeSuggest();
+    [['from', was.to], ['to', was.from]].forEach(function (x) { askedFor[x[0]]++; S[x[0]] = x[1].p; inputFor(x[0]).value = x[1].p ? pointName(x[1].p) : x[1].text; });
     syncClearButtons();
-    if (S.from && S.to) runPlan(); else refreshMap();
+    if (S.from && S.to) { runPlan(); return; }
+    // An end that was still being looked up, or a start left empty: where you are, as the box says.
+    var here = !S.to && toInput.value === finding ? 'to' : !S.from && S.to && (!fromInput.value || fromInput.value === finding) ? 'from' : null;
+    if (here && 'geolocation' in navigator) { useMyLocation(here); return; }
+    if (typing) { var next = inputFor(S.from ? 'to' : 'from'); if (document.activeElement === next) openSuggest(S.from ? 'to' : 'from'); else next.focus(); }
+    refreshMap();
   });
 
   document.querySelectorAll('.clear-btn').forEach(function (b) {
