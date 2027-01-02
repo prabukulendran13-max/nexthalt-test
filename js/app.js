@@ -69,10 +69,11 @@
     if (m < 1000) return t('unit.m', { n: Math.max(10, Math.round(m / 10) * 10) });
     return t('unit.km', { n: (m / 1000).toFixed(m < 10000 ? 1 : 0) });
   }
+  // The letters on a route's sign: white, only on a light one (the yellow CM02) black. The owner's choice, 2 Jan 2027: one look for all signs counts more
+  // than the last bit of contrast on orange and light purple.
   function textOn(hex) {
-    var c = parseInt(hex.slice(1), 16), r = c >> 16, g = (c >> 8) & 255, b = c & 255;
-    function lin(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
-    return 1.05 / (0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) + 0.05) >= 4.5 ? '#ffffff' : '#000000';   // whichever can be read in sunlight
+    var c = parseInt(hex.slice(1), 16);
+    return (0.299 * (c >> 16) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) / 255 > 0.62 ? '#000000' : '#ffffff';
   }
   function badge(routeId, opts) {
     opts = opts || {};
